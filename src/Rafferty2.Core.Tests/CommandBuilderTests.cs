@@ -20,7 +20,7 @@ public sealed class CommandBuilderTests
     [Fact]
     public void ProfilesFollowAFixedOrder()
     {
-        var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.All, IpSet = IpSetMode.Loaded, YoutubeWs = YoutubeWsMode.Disorder });
+        var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.All, IpSet = IpSetMode.Loaded, YoutubeWs = YoutubeWsMode.On });
         Assert.Equal(["YoutubeVideoWindow", "Quic", "Voice", "DiscordMedia", "Youtube", "Sites", "IpQuic", "IpSites", "GameTcp", "GameUdp"], Profiles(args));
     }
 
@@ -32,6 +32,28 @@ public sealed class CommandBuilderTests
         Assert.Equal($"--wf-tcp-out={CommandBuilder.BaseTcpPorts}", args[0]);
         Assert.Equal($"--wf-udp-out={CommandBuilder.BaseUdpPorts}", args[1]);
         Assert.DoesNotContain(args, a => a.Contains("wssize", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void VideoServersAlwaysGetTheTunedYoutubeTechnique()
+    {
+        var recipe = Library.Default with { Youtube = "decoy-overlap" };
+        var args = Builder.Build(recipe, new AppSettings { YoutubeWs = YoutubeWsMode.On });
+        var expected = ProfileArgs(args, "Youtube").Where(a => a.StartsWith("--lua-desync=", StringComparison.Ordinal)).ToArray();
+        var window = ProfileArgs(args, "YoutubeVideoWindow");
+        Assert.NotEmpty(expected);
+        Assert.All(expected, call => Assert.Contains(call, window));
+    }
+
+    [Theory]
+    [InlineData(YoutubeWsMode.Fake)]
+    [InlineData(YoutubeWsMode.Disorder)]
+    [InlineData(YoutubeWsMode.Disorder2)]
+    public void OldVideoWindowValuesReadAsOff(YoutubeWsMode legacy)
+    {
+        var settings = new AppSettings { YoutubeWs = legacy }.Normalize();
+        Assert.Equal(YoutubeWsMode.Off, settings.YoutubeWs);
+        Assert.DoesNotContain("YoutubeVideoWindow", Profiles(Builder.Build(Library.Default, settings)));
     }
 
     [Fact]
@@ -82,6 +104,18 @@ public sealed class CommandBuilderTests
         Assert.Contains("--payload=stun", voice);
         var wide = ProfileArgs(Builder.Build(Library.Default with { Voice = "voice-wide" }, new AppSettings()), "Voice");
         Assert.Contains("--filter-l7=discord,stun,unknown", wide);
+        // Unrecognised packets only reach the call with payload=all at both levels.
+        Assert.Contains("--payload=all", wide);
+        Assert.Contains(wide, a => a.StartsWith("--lua-desync=", StringComparison.Ordinal) && a.EndsWith(":payload=all", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void WiderVoicePortsAreAlsoCaptured()
+    {
+        var args = Builder.Build(Library.Default with { Voice = "voice-all-ports" }, new AppSettings());
+        Assert.Contains("--filter-udp=19294-19344,50000-65535", ProfileArgs(args, "Voice"));
+        Assert.Contains("50000-65535", args[1]);
+        Assert.Contains($"--filter-udp={CommandBuilder.VoicePorts}", ProfileArgs(Builder.Build(Library.Default, new AppSettings()), "Voice"));
     }
 
     [Fact]

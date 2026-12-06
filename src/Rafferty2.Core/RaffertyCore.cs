@@ -107,7 +107,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     {
         _settings = _settingsStore.Load().Normalize();
         if (_settings.ManualRecipe is not null) _settings = _settings with { ManualRecipe = Library.Repair(_settings.ManualRecipe) };
-        _state = _stateStore.Load();
+        _state = _stateStore.Load().Upgrade();
         _networkId = NetworkId.Current();
         await _installer.EnsureAsync(_settings).ConfigureAwait(false);
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
@@ -441,7 +441,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         try
         {
             // Every profile on, so every kind of technique is parsed by the engine.
-            var settings = _settings with { GameFilter = GameFilterMode.All, IpSet = IpSetMode.Loaded, YoutubeWs = YoutubeWsMode.Fake };
+            var settings = _settings with { GameFilter = GameFilterMode.All, IpSet = IpSetMode.Loaded, YoutubeWs = YoutubeWsMode.On };
             var youtube = Library.Candidates(TuneGroups.Youtube);
             var sites = Library.Candidates(TuneGroups.Sites);
             var rounds = new[] { youtube.Count, sites.Count, Library.QuicTechniques.Count, Library.VoiceTechniques.Count, Library.GameUdpTechniques.Count }.Max();
@@ -569,14 +569,12 @@ public sealed class RaffertyCore : IAsyncDisposable
     private async Task RememberTuneAsync(TuneResult result)
     {
         var memory = Memory() ?? new NetworkMemory();
-        foreach (var round in result.Rounds)
+        foreach (var byGroup in result.Rounds.SelectMany(r => r.Groups).Where(g => g.State != TuneStepState.Testing).GroupBy(g => g.Group))
         {
-            foreach (var group in round.Groups)
-            {
-                if (!memory.Verdicts.TryGetValue(group.Group, out var verdicts))
-                    memory.Verdicts[group.Group] = verdicts = new Dictionary<string, TechniqueVerdict>(StringComparer.Ordinal);
+            if (!memory.Verdicts.TryGetValue(byGroup.Key, out var verdicts))
+                memory.Verdicts[byGroup.Key] = verdicts = new Dictionary<string, TechniqueVerdict>(StringComparer.Ordinal);
+            foreach (var group in AutoTuner.Combine(byGroup))
                 verdicts[group.TechniqueId] = new TechniqueVerdict(group.Passed, group.Checks, group.LatencyMs ?? 0, DateTimeOffset.Now, group.Problem);
-            }
         }
         _state.Networks[_networkId] = memory with
         {

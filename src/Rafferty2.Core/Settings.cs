@@ -7,7 +7,11 @@ public enum GameFilterMode { Off, Tcp, Udp, All }
 
 public enum IpSetMode { None, Loaded, Any }
 
-public enum YoutubeWsMode { Off, Fake, Disorder, Disorder2 }
+/// <summary>
+/// Whether YouTube's video servers also get a shrunken server window. Fake, Disorder and Disorder2
+/// are 2.0.0 values that carried their own fixed technique; they now read as Off.
+/// </summary>
+public enum YoutubeWsMode { Off, On, Fake, Disorder, Disorder2 }
 
 public sealed record AppSettings
 {
@@ -27,12 +31,13 @@ public sealed record AppSettings
     public string GameTcpPorts { get; init; } = "1024-65535";
     public string GameUdpPorts { get; init; } = "1024-65535";
     public IpSetMode IpSet { get; init; } = IpSetMode.None;
-    public YoutubeWsMode YoutubeWs { get; init; } = YoutubeWsMode.Disorder;
+    public YoutubeWsMode YoutubeWs { get; init; } = YoutubeWsMode.Off;
 
     public AppSettings Normalize() => this with
     {
         GameTcpPorts = PortRanges.Normalize(GameTcpPorts) ?? "1024-65535",
         GameUdpPorts = PortRanges.Normalize(GameUdpPorts) ?? "1024-65535",
+        YoutubeWs = YoutubeWs == YoutubeWsMode.On ? YoutubeWsMode.On : YoutubeWsMode.Off,
     };
 }
 
@@ -100,7 +105,17 @@ public sealed class JsonStore<T>(string path, Func<T> fallback) where T : class
 /// <summary>What the app learned about techniques, per network.</summary>
 public sealed record AppState
 {
+    /// <summary>
+    /// Bumped when results stored by an older version can no longer be trusted. 2.0.0 tested
+    /// YouTube with a fixed technique on the video servers, so its verdicts are wrong.
+    /// </summary>
+    public const int CurrentVersion = 2;
+
+    /// <summary>Missing in files written by 2.0.0, which reads as 0.</summary>
+    public int Version { get; init; }
     public Dictionary<string, NetworkMemory> Networks { get; init; } = new(StringComparer.Ordinal);
+
+    public AppState Upgrade() => Version >= CurrentVersion ? this : new AppState { Version = CurrentVersion };
 }
 
 public sealed record NetworkMemory

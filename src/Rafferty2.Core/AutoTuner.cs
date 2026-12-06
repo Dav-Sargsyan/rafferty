@@ -47,23 +47,32 @@ public sealed class AutoTuner(
         var groups = request.Candidates.Keys.ToArray();
         var results = groups.ToDictionary(g => g, _ => new List<GroupResult>());
         var locked = new Dictionary<string, GroupResult>();
+        // Each group walks its own list. In quick mode a pass is only provisional: the same technique
+        // is checked once more in the next round, because some providers let a blocked connection
+        // through now and then and a single lucky pass must not decide the recipe.
+        var position = groups.ToDictionary(g => g, _ => 0);
+        var confirming = new HashSet<string>();
         var rounds = new List<TuneRound>();
-        var total = request.Candidates.Values.Max(c => c.Count);
         log.Info($"Подбор ({(request.Mode == TuneMode.Quick ? "быстрый" : "полный")}): {string.Join(", ", groups.Select(g => $"{GroupName(g)} — {request.Candidates[g].Count} приёмов"))}.");
+
+        int Remaining(string g) => locked.ContainsKey(g) ? 0
+            : request.Candidates[g].Count - position[g] + (request.Mode == TuneMode.Quick && !confirming.Contains(g) ? 1 : 0);
 
         try
         {
-            for (var index = 0; index < total; index++)
+            for (var index = 0; ; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var testing = groups.Where(g => !locked.ContainsKey(g) && index < request.Candidates[g].Count).ToArray();
+                var testing = groups.Where(g => !locked.ContainsKey(g) && position[g] < request.Candidates[g].Count).ToArray();
                 if (testing.Length == 0) break;
+                var total = index + Math.Max(1, testing.Max(Remaining));
 
                 var recipe = request.Base;
                 foreach (var group in groups)
                 {
+                    var candidates = request.Candidates[group];
                     var id = locked.TryGetValue(group, out var winner) ? winner.TechniqueId
-                        : request.Candidates[group][Math.Min(index, request.Candidates[group].Count - 1)].Id;
+                        : candidates[Math.Min(position[group], candidates.Count - 1)].Id;
                     recipe = With(recipe, group, id);
                 }
 
@@ -75,10 +84,20 @@ public sealed class AutoTuner(
                 progress.Report(round);
                 foreach (var result in round.Groups)
                 {
-                    results[result.Group].Add(result);
+                    var group = result.Group;
+                    results[group].Add(result);
+                    var again = confirming.Contains(group);
                     log.Write(result.State == TuneStepState.Passed ? LogLevel.Success : LogLevel.Info,
-                        $"  {GroupName(result.Group)} · {library.Tls(result.TechniqueId).Name}: {result.Passed}/{result.Checks}{(result.Problem is null ? "" : $" — {result.Problem}")}");
-                    if (request.Mode == TuneMode.Quick && result.State == TuneStepState.Passed) locked[result.Group] = result;
+                        $"  {GroupName(group)} · {library.Tls(result.TechniqueId).Name}{(again ? " (повтор)" : "")}: {result.Passed}/{result.Checks}{(result.Problem is null ? "" : $" — {result.Problem}")}");
+
+                    if (request.Mode == TuneMode.Quick && result.State == TuneStepState.Passed)
+                    {
+                        if (again) locked[group] = result;
+                        else confirming.Add(group);
+                        continue;
+                    }
+                    confirming.Remove(group);
+                    position[group]++;
                 }
             }
         }
@@ -128,12 +147,30 @@ public sealed class AutoTuner(
 
     private static TuneResult Finish(TuneRequest request, Dictionary<string, List<GroupResult>> results, List<TuneRound> rounds, bool cancelled)
     {
-        var best = results.ToDictionary(r => r.Key, r => Pick(r.Value));
+        var best = results.ToDictionary(r => r.Key, r => Pick(Combine(r.Value)));
         var recipe = request.Base;
         foreach (var (group, winner) in best)
             if (winner is not null) recipe = With(recipe, group, winner.TechniqueId);
         return new(recipe, best, rounds, cancelled);
     }
+
+    /// <summary>
+    /// Merges repeated checks of one technique into one result, so a technique that passed once
+    /// and failed its second check scores below one that passed both.
+    /// </summary>
+    public static IEnumerable<GroupResult> Combine(IEnumerable<GroupResult> results) => results
+        .GroupBy(r => r.TechniqueId, StringComparer.Ordinal)
+        .Select(g =>
+        {
+            if (g.Count() == 1) return g.First();
+            var passed = g.Sum(r => r.Passed);
+            var checks = g.Sum(r => r.Checks);
+            var latencies = g.Where(r => r.LatencyMs is not null).Select(r => r.LatencyMs!.Value).ToArray();
+            var state = g.All(r => r.State == TuneStepState.Passed) ? TuneStepState.Passed
+                : passed == 0 ? TuneStepState.Failed : TuneStepState.Partial;
+            return new GroupResult(g.First().Group, g.Key, state, passed, checks,
+                latencies.Length > 0 ? latencies.Average() : null, g.LastOrDefault(r => r.Problem is not null)?.Problem);
+        });
 
     /// <summary>Most sites opened wins; ties go to the lower latency.</summary>
     public static GroupResult? Pick(IEnumerable<GroupResult> results) => results

@@ -220,6 +220,22 @@
       "actions": ["fake:blob=discord_fake:repeats=6"]
     },
     {
+      "id": "voice-wide",
+      "name": "Широкий",
+      "about": "Подделки перед первыми тремя пакетами звонка, даже если программа не узнала в них Discord. Для приложения Discord, когда в браузере голос работает, а в приложении нет.",
+      "l7": "discord,stun,unknown",
+      "ports": "19294-19344,50000-65535",
+      "range": "-n3",
+      "actions": ["fake:blob=discord_fake:repeats=6:payload=all"]
+    },
+    {
+      "id": "voice-all-ports",
+      "name": "Все порты",
+      "about": "Как стандартный, но на всех портах, которые Discord выдаёт для звонков, а не только на основных.",
+      "ports": "19294-19344,50000-65535",
+      "actions": ["fake:blob=discord_fake:repeats=6"]
+    },
+    {
       "id": "voice-quic",
       "name": "С приманкой QUIC",
       "about": "Подделка Discord и подделка QUIC.",
@@ -238,13 +254,6 @@
       "name": "QUIC впереди",
       "about": "Сначала подделки QUIC, потом Discord.",
       "actions": ["fake:blob=quic_google2:repeats=5", "fake:blob=discord_fake:repeats=2"]
-    },
-    {
-      "id": "voice-wide",
-      "name": "Широкий",
-      "about": "Действует и на неопознанные пакеты на голосовых портах.",
-      "l7": "discord,stun,unknown",
-      "actions": ["fake:blob=discord_fake:repeats=6"]
     },
     {
       "id": "voice-rutube",

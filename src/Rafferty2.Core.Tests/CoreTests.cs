@@ -126,9 +126,41 @@ public sealed class CoreTests
         Assert.True(result.FullyWorking);
         Assert.Equal(youtube[1].Id, result.Recipe.Youtube);
         Assert.Equal(sites[4].Id, result.Recipe.Sites);
-        // Five rounds, not 2 + 5: YouTube kept its winner while sites kept searching.
-        Assert.Equal(5, started.Count);
+        // Six rounds, not 3 + 6: YouTube kept its winner while sites kept searching, and each
+        // winner was checked twice before it counted.
+        Assert.Equal(6, started.Count);
         Assert.All(started.Skip(1), r => Assert.Equal(youtube[1].Id, r.Youtube));
+        Assert.Equal(sites[4].Id, started[^1].Sites);
+        Assert.Equal(sites[4].Id, started[^2].Sites);
+    }
+
+    [Fact]
+    public async Task ALuckyPassIsNotEnough()
+    {
+        var sites = Library.Candidates(TuneGroups.Sites);
+        var flaky = sites[0].Id;
+        var stable = sites[2].Id;
+        var tests = 0;
+        Recipe? current = null;
+        var tuner = new AutoTuner(
+            (recipe, _) => { current = recipe; return Task.CompletedTask; },
+            (targets, _) => Task.FromResult<IReadOnlyList<TargetReport>>(targets.Select(target =>
+            {
+                var technique = AutoTuner.TechniqueOf(current!, target.Group!);
+                // The first technique opens the sites only the first time it is tried.
+                var ok = technique == stable || (technique == flaky && tests++ == 0);
+                var hosts = target.Hosts.Select(h => new HostCheck(target.Id, h.Host,
+                    [new ProtocolCheck("TLS 1.3", ok ? CheckOutcome.Ok : CheckOutcome.Timeout, ok ? 30 : null, ok ? null : "Нет ответа")])).ToArray();
+                return new TargetReport(target.Id, target.Name, Probe.Summarize(hosts), hosts);
+            }).ToArray()),
+            Library,
+            new AppLog(Path.Combine(Path.GetTempPath(), "rafferty2-tests", "log")));
+        var request = new TuneRequest(Library.Default, new Dictionary<string, IReadOnlyList<Technique>> { [TuneGroups.Sites] = sites }, TuneMode.Quick);
+
+        var result = await tuner.RunAsync(request, new SyncProgress<TuneRound>(_ => { }), CancellationToken.None);
+
+        Assert.Equal(stable, result.Recipe.Sites);
+        Assert.Equal(TuneStepState.Passed, result.Best[TuneGroups.Sites]!.State);
     }
 
     [Fact]

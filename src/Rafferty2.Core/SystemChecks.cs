@@ -27,6 +27,9 @@ public sealed class SystemChecks(AppPaths paths)
         ("SmartByteNetworkService", "SmartByte"),
         ("TracSrvWrapper", "Check Point Endpoint"),
         ("vsmon", "ZoneAlarm"),
+        // Game route optimisers send game and Discord voice traffic through their own servers.
+        ("ExitLag", "ExitLag"),
+        ("NoPing", "NoPing"),
     ];
 
     private static readonly string[] ForeignEngines = ["winws", "winws2", "goodbyedpi"];
@@ -216,15 +219,27 @@ public sealed class SystemChecks(AppPaths paths)
     {
         try
         {
-            var hits = File.ReadLines(HostsPath).Select(l => l.Trim()).Where(IsBlockingHostsLine).Take(3).ToArray();
+            var hits = ReadHostsLines().Select(l => l.Trim()).Where(IsBlockingHostsLine).Take(3).ToArray();
             return hits.Length == 0
                 ? new("hosts", "Файл hosts", CheckSeverity.Ok, "Ничего лишнего")
                 : new("hosts", "Файл hosts", CheckSeverity.Warning, $"В нём есть строки для YouTube или Discord, они мешают: {string.Join("; ", hits)}", "Убрать эти строки");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new("hosts", "Файл hosts", CheckSeverity.Info, "Не удалось прочитать");
+            return ex is FileNotFoundException or DirectoryNotFoundException
+                ? new("hosts", "Файл hosts", CheckSeverity.Ok, "Файла нет — ничего не мешает")
+                : new("hosts", "Файл hosts", CheckSeverity.Info, "Не удалось прочитать: файл закрыт антивирусом или другой программой");
         }
+    }
+
+    /// <summary>Antivirus and hosts editors often keep the file open, so it is read without locking them out.</summary>
+    private List<string> ReadHostsLines()
+    {
+        using var stream = new FileStream(HostsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line) lines.Add(line);
+        return lines;
     }
 
     private static bool IsBlockingHostsLine(string line) =>
@@ -233,7 +248,7 @@ public sealed class SystemChecks(AppPaths paths)
     /// <summary>Comments out the offending lines after keeping a copy of the original file.</summary>
     private string FixHosts()
     {
-        var lines = File.ReadAllLines(HostsPath);
+        var lines = ReadHostsLines().ToArray();
         File.Copy(HostsPath, HostsPath + ".rafferty-backup", true);
         var changed = 0;
         for (var i = 0; i < lines.Length; i++)
@@ -280,18 +295,52 @@ public sealed class SystemChecks(AppPaths paths)
         return value.Length == 0 ? null : value.Equals("enabled", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly string[] VpnMarks = ["TAP", "WireGuard", "Wintun", "VPN", "OpenVPN", "Outline", "AmneziaWG", "sing-box", "Xray", "Hiddify"];
+
+    /// <summary>Virtual LANs for games and remote access: they never carry the internet, so they do not matter here.</summary>
+    private static readonly string[] LanOnlyMarks = ["Radmin", "Hamachi", "ZeroTier", "Tailscale", "ExitLag", "VirtualBox", "VMware", "Hyper-V"];
+
+    /// <summary>
+    /// A VPN only matters when the internet actually goes through it. Many people keep a game LAN
+    /// such as Radmin VPN switched on, which does not touch YouTube or Discord at all.
+    /// </summary>
     private static SystemCheck Vpn()
     {
-        var vpn = NetworkInterface.GetAllNetworkInterfaces()
+        var adapters = NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up)
+            // Windows also lists driver filters bound to an adapter ("…-QoS Packet Scheduler-0000"); they are not adapters.
+            .Where(n => !n.Name.Contains("Filter", StringComparison.OrdinalIgnoreCase) && !n.Name.Contains("Scheduler", StringComparison.OrdinalIgnoreCase))
             .Where(n => n.NetworkInterfaceType == NetworkInterfaceType.Ppp
-                     || n.Description.Contains("TAP", StringComparison.OrdinalIgnoreCase)
-                     || n.Description.Contains("WireGuard", StringComparison.OrdinalIgnoreCase)
-                     || n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase)
-                     || n.Description.Contains("VPN", StringComparison.OrdinalIgnoreCase))
-            .Select(n => n.Name).ToArray();
-        return vpn.Length == 0
-            ? new("vpn", "VPN", CheckSeverity.Ok, "Выключен")
-            : new("vpn", "VPN", CheckSeverity.Info, $"Включён {string.Join(", ", vpn)}. Пока он работает, Rafferty не нужен — сайты идут через VPN.");
+                     || VpnMarks.Any(m => n.Description.Contains(m, StringComparison.OrdinalIgnoreCase) || n.Name.Contains(m, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (adapters.Length == 0) return new("vpn", "VPN", CheckSeverity.Ok, "Выключен");
+
+        var internet = InternetAdapter();
+        var carrying = adapters.FirstOrDefault(n => n.Id == internet?.Id);
+        if (carrying is not null && !IsLanOnly(carrying))
+            return new("vpn", "VPN", CheckSeverity.Info, $"Интернет идёт через {carrying.Name}. Пока он включён, Rafferty не нужен, а проверка показывает работу VPN, а не обхода.");
+
+        var names = string.Join(", ", adapters.Select(n => n.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+        return new("vpn", "VPN", CheckSeverity.Ok, $"Есть {names}, но интернет идёт мимо — не мешает");
+    }
+
+    private static bool IsLanOnly(NetworkInterface n) =>
+        LanOnlyMarks.Any(m => n.Description.Contains(m, StringComparison.OrdinalIgnoreCase) || n.Name.Contains(m, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The adapter Windows would use to reach the internet. Connecting a UDP socket sends nothing.</summary>
+    private static NetworkInterface? InternetAdapter()
+    {
+        try
+        {
+            using var socket = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Dgram, System.Net.Sockets.ProtocolType.Udp);
+            socket.Connect(System.Net.IPAddress.Parse("1.1.1.1"), 53);
+            var local = ((System.Net.IPEndPoint)socket.LocalEndPoint!).Address;
+            return NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n =>
+                n.GetIPProperties().UnicastAddresses.Any(a => a.Address.Equals(local)));
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or NetworkInformationException)
+        {
+            return null;
+        }
     }
 }

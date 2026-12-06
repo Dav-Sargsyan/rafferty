@@ -32,17 +32,16 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
         var args = new List<string>
         {
             $"--wf-tcp-out={Join(BaseTcpPorts, gameTcpPorts)}",
-            $"--wf-udp-out={Join(BaseUdpPorts, gameUdpPorts)}",
+            $"--wf-udp-out={Join(Join(BaseUdpPorts, voice.Ports), gameUdpPorts)}",
         };
 
-        var ws = YoutubeWs.For(settings.YoutubeWs);
-        if (ws is not null)
+        var window = settings.YoutubeWs == YoutubeWsMode.On;
+        if (window)
         {
             args.Add("--wf-tcp-empty=1");
             args.Add("--ipcache-hostname=1");
             args.Add(Lua("wssize-compensate.lua"));
             args.Add(Lua("wssize-retry.lua"));
-            args.AddRange(ws.ExtraGlobals);
         }
 
         args.AddRange(youtube.Globals.Concat(sites.Globals).Distinct(StringComparer.Ordinal));
@@ -54,20 +53,31 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
         args.AddRange(["--template=i", $"--ipset-exclude={List(ListFiles.IpExclude)}", $"--ipset-exclude={List(ListFiles.MyIpExclude)}"]);
         args.AddRange(["--new", "--template=h", $"--hostlist-exclude={List(ListFiles.Exclude)}", $"--hostlist-exclude={List(ListFiles.MyExclude)}", "--import=i"]);
 
-        if (ws is not null)
+        if (window)
         {
+            // The video servers get the same tuned technique as the rest of YouTube, plus a smaller
+            // server window. A fixed technique here once overrode tuning and broke video entirely.
             Profile(args, "YoutubeVideoWindow", ["--filter-tcp=443", "--hostlist-domains=googlevideo.com"]);
             args.AddRange(["--payload=all", "--in-range=-s1", "--lua-desync=wssize_first_retry", "--lua-desync=wssize_compensate",
-                "--in-range=x", "--lua-desync=wssize:wsize=1:scale=1", "--payload=tls_client_hello"]);
-            args.AddRange(ws.Actions);
+                "--in-range=x", "--lua-desync=wssize:wsize=1:scale=1"]);
+            args.AddRange(Calls(youtube.Pre.Select(ZeroIpId)));
+            args.Add("--payload=tls_client_hello");
+            args.AddRange(Calls(youtube.Tls.Select(ZeroIpId)));
         }
 
         Profile(args, "Quic", ["--filter-udp=443", $"--hostlist={List(ListFiles.Sites)}", $"--hostlist={List(ListFiles.MySites)}", "--import=h"]);
         args.Add("--payload=quic_initial");
         args.AddRange(Calls(quic.Actions));
 
-        Profile(args, "Voice", [$"--filter-udp={VoicePorts}", $"--filter-l7={voice.L7 ?? "discord,stun"}"]);
-        if (voice.Split)
+        Profile(args, "Voice", [$"--filter-udp={voice.Ports ?? VoicePorts}", $"--filter-l7={voice.L7 ?? "discord,stun"}"]);
+        if (voice.Range is not null)
+        {
+            // Packets the engine does not recognise only reach the technique with payload=all.
+            args.Add($"--out-range={voice.Range}");
+            args.Add("--payload=all");
+            args.AddRange(Calls(voice.Actions));
+        }
+        else if (voice.Split)
         {
             args.Add("--payload=discord_ip_discovery");
             args.AddRange(Calls(voice.Actions));
@@ -175,18 +185,4 @@ public static class ListFiles
     public const string MySites = "my-sites.txt";
     public const string MyExclude = "my-exclude.txt";
     public const string MyIpExclude = "my-ip-exclude.txt";
-}
-
-/// <summary>Variants of the YouTube video-stream profile that limits the server's TCP window.</summary>
-public sealed record YoutubeWs(IReadOnlyList<string> Actions, IReadOnlyList<string> ExtraGlobals)
-{
-    public static YoutubeWs? For(YoutubeWsMode mode) => mode switch
-    {
-        YoutubeWsMode.Fake => new(
-            ["--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5", "--lua-desync=multidisorder:pos=1,midsld:ip_id=zero"],
-            ["--blob=gz:0x00000000"]),
-        YoutubeWsMode.Disorder => new(["--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"], []),
-        YoutubeWsMode.Disorder2 => new(["--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"], []),
-        _ => null
-    };
 }

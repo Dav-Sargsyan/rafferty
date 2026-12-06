@@ -35,7 +35,10 @@ public sealed record Technique
     /// <summary>Voice: protocols matched on the voice ports.</summary>
     public string? L7 { get; init; }
 
-    /// <summary>Games: how many first packets to touch, as an --out-range value.</summary>
+    /// <summary>Voice: UDP ports to watch instead of the usual voice ports.</summary>
+    public string? Ports { get; init; }
+
+    /// <summary>Games and voice: how many first packets to touch, as an --out-range value. Voice techniques with a range touch every payload type.</summary>
     public string? Range { get; init; }
 
     public bool OfferedTo(string group) => Groups.Count == 0 || Groups.Contains(group, StringComparer.Ordinal);
@@ -135,6 +138,9 @@ public sealed record TechniqueLibrary
             if (technique.Tls.Count == 0) throw new InvalidDataException($"{technique.Id}: нет действий для TLS.");
         foreach (var technique in GameUdpTechniques)
             if (technique.Range is null) throw new InvalidDataException($"{technique.Id}: не указан диапазон пакетов.");
+        foreach (var technique in VoiceTechniques)
+            if (technique.Ports is not null && PortRanges.Normalize(technique.Ports) != technique.Ports)
+                throw new InvalidDataException($"{technique.Id}: неверный список портов «{technique.Ports}».");
     }
 
     private static bool Known(IEnumerable<Technique> list, string id) => list.Any(t => t.Id == id);

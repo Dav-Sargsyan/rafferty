@@ -125,9 +125,9 @@ function Engine() {
       <section className="panel">
         <h2>Параметры движка</h2>
         <div className="setting">
-          <div className="setting-text"><span className="setting-label">Окно TCP для видео YouTube</span><span className="setting-hint">Уменьшает окно ответа googlevideo.com, чтобы DPI не видел начало потока.</span></div>
+          <div className="setting-text"><span className="setting-label">Окно TCP для видео YouTube</span><span className="setting-hint">Сервер googlevideo.com отвечает маленькими порциями, поверх подобранного приёма YouTube. Помогает у немногих провайдеров и замедляет видео — включайте, только если без него видео не идёт.</span></div>
           <Segmented label="Окно TCP" value={settings.youtubeWs} onChange={v => save({ youtubeWs: v })}
-            options={[{ value: 'off', label: 'Выкл' }, { value: 'fake', label: 'Подделка' }, { value: 'disorder', label: 'Путаница' }, { value: 'disorder2', label: 'Путаница 2' }]} />
+            options={[{ value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
         </div>
         <div className="setting">
           <div className="setting-text"><span className="setting-label">Адреса без домена</span><span className="setting-hint">Обрабатывать соединения по IP: по встроенному списку подсетей или все подряд.</span></div>

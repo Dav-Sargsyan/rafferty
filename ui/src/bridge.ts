@@ -91,7 +91,7 @@ function createMockApi(): Api {
   const settings: Settings = {
     manualRecipe: null, connectOnLaunch: true, startWithWindows: false, startMinimized: false, closeToTray: true,
     notifications: true, autoTuneOnNewNetwork: true, restartOnCrash: true, watchdog: true, gameFilter: 'off',
-    gameTcpPorts: '1024-65535', gameUdpPorts: '1024-65535', ipSet: 'none', youtubeWs: 'disorder',
+    gameTcpPorts: '1024-65535', gameUdpPorts: '1024-65535', ipSet: 'none', youtubeWs: 'off',
   };
   const recipe: Recipe = { youtube: 'overlap', sites: 'overlap', quic: 'quic-decoy', voice: 'voice-standard', gameUdp: 'game-standard' };
   const snap: Snapshot = {
@@ -114,7 +114,7 @@ function createMockApi(): Api {
     log.push(line);
     emit('log', line);
   };
-  write('info', 'Rafferty 2.0.0 готов. Приёмов: 34.');
+  write('info', 'Rafferty 2.0.1 готов. Приёмов: 35.');
 
   const healthy = (group: string) => snap.engine.state === 'running' && works[group]?.has(group === 'youtube' ? recipe.youtube : recipe.sites);
   const probeHost = async (targetId: string, host: string, ok: boolean): Promise<HostCheck> => {
@@ -233,7 +233,7 @@ function createMockApi(): Api {
     saveReport: async () => 'C:\\Users\\user\\Desktop\\Rafferty-отчёт.txt',
     getLog: async () => [...log],
     getCommandLine: async () => 'rafferty-engine.exe --wf-tcp-out=80,443 --wf-udp-out=443,50000-50100 --lua-init=@rafferty-blobs.lua …',
-    getAbout: async () => ({ version: '2.0.0', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 34 }),
+    getAbout: async () => ({ version: '2.0.1', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 35 }),
     openDataFolder: async () => {},
     openLicenses: async () => {},
     getWindowState: async () => ({ maximized: false }),

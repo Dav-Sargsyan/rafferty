@@ -3,7 +3,7 @@
 export type EngineState = 'off' | 'starting' | 'running' | 'stopping' | 'failed';
 export type GameFilterMode = 'off' | 'tcp' | 'udp' | 'all';
 export type IpSetMode = 'none' | 'loaded' | 'any';
-export type YoutubeWsMode = 'off' | 'fake' | 'disorder' | 'disorder2';
+export type YoutubeWsMode = 'off' | 'on';
 export type TuneStepState = 'testing' | 'passed' | 'partial' | 'failed';
 export type CheckOutcome = 'ok' | 'timeout' | 'stalled' | 'reset' | 'dns' | 'certificate' | 'unsupported' | 'error';
 export type ServiceHealth = 'unknown' | 'working' | 'partial' | 'blocked';
