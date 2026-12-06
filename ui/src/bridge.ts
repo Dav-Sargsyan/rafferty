@@ -35,6 +35,7 @@ const PARAMS: Partial<Record<keyof Api, (...args: never[]) => unknown>> = {
   addToList: (id: string, value: string) => ({ id, value }),
   removeFromList: (id: string, value: string) => ({ id, value }),
   repair: (issue: Issue, value?: string) => ({ issue, value: value ?? null }),
+  stepTechnique: (group: string, delta: number) => ({ group, delta }),
   startResize: (edge: string) => ({ edge }),
 };
 
@@ -73,8 +74,13 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const TARGETS: [string, string, string[]][] = [
   ['youtube', 'YouTube', ['www.youtube.com', 'i.ytimg.com', 'redirector.googlevideo.com', 'yt3.ggpht.com']],
   ['discord', 'Discord', ['discord.com', 'gateway.discord.gg', 'cdn.discordapp.com', 'updates.discord.com']],
+  ['voice', 'Голос Discord', ['Сервер finland', 'Сервер warsaw', 'Сервер bucharest']],
   ['internet', 'Интернет', ['ya.ru', 'www.google.com']],
 ];
+
+/** Recipe slot of each tuning group. */
+const SLOT: Record<string, 'youtube' | 'sites' | 'voice'> = { youtube: 'youtube', sites: 'sites', voice: 'voice' };
+const GROUP_OF_TARGET: Record<string, string> = { youtube: 'youtube', discord: 'sites', voice: 'voice' };
 
 function createMockApi(): Api {
   const params = new URLSearchParams(location.search);
@@ -83,9 +89,10 @@ function createMockApi(): Api {
     const lib = m.default as unknown as Record<keyof TechniqueCatalog, { id: string; name: string; about?: string; groups?: string[] }[]>;
     const info = (t: { id: string; name: string; about?: string; groups?: string[] }, tls: boolean): TechniqueInfo =>
       ({ id: t.id, name: t.name, about: t.about ?? '', groups: tls ? (t.groups ?? ['youtube', 'sites']) : [], verdicts: {} });
-    catalog = { tls: lib.tls.map(t => info(t, true)), quic: lib.quic.map(t => info(t, false)), voice: lib.voice.map(t => info(t, false)), gameUdp: lib.gameUdp.map(t => info(t, false)) };
+    catalog = { tls: lib.tls.map(t => info(t, true)), quic: lib.quic.map(t => info(t, false)), voice: lib.voice.map(t => ({ ...info(t, false), groups: ['voice'] })), gameUdp: lib.gameUdp.map(t => info(t, false)) };
   });
-  const works: Record<string, Set<string>> = { youtube: new Set(['host-mask', 'decoy-google']), sites: new Set(['decoy-split', 'md5-disorder']) };
+  const works: Record<string, Set<string>> = { youtube: new Set(['host-mask', 'decoy-google']), sites: new Set(['decoy-split', 'md5-disorder']), voice: new Set(['voice-wide']) };
+  const list = (g: string) => (g === 'voice' ? catalog.voice : catalog.tls.filter(t => t.groups.includes(g)));
   const log: LogLine[] = [];
   let cancel = false;
   const settings: Settings = {
@@ -114,9 +121,9 @@ function createMockApi(): Api {
     log.push(line);
     emit('log', line);
   };
-  write('info', 'Rafferty 2.0.1 готов. Приёмов: 35.');
+  write('info', 'Rafferty 2.0.2 готов. Приёмов: 35.');
 
-  const healthy = (group: string) => snap.engine.state === 'running' && works[group]?.has(group === 'youtube' ? recipe.youtube : recipe.sites);
+  const healthy = (group: string) => snap.engine.state === 'running' && works[group]?.has(recipe[SLOT[group]]);
   const probeHost = async (targetId: string, host: string, ok: boolean): Promise<HostCheck> => {
     await sleep(120 + Math.random() * 280);
     const latency = Math.round(40 + Math.random() * 90);
@@ -130,7 +137,7 @@ function createMockApi(): Api {
     snap.checking = true; push();
     const targets = [...TARGETS, ...custom.map(h => [`custom:${h}`, h, [h]] as [string, string, string[]])];
     const reports = await Promise.all(targets.map(async ([id, name, hosts]) => {
-      const ok = id === 'internet' || (id === 'youtube' ? healthy('youtube') : healthy('sites'));
+      const ok = id === 'internet' || healthy(GROUP_OF_TARGET[id] ?? 'sites');
       const checks = await Promise.all(hosts.map(h => probeHost(id, h, ok)));
       const passed = checks.filter(c => c.ok).length;
       return { id, name, hosts: checks, health: passed === checks.length ? 'working' : passed === 0 ? 'blocked' : 'partial' } as TargetReport;
@@ -148,29 +155,29 @@ function createMockApi(): Api {
     await ready;
     cancel = false;
     snap.activity = 'tuning'; snap.tuning = true; push();
-    const candidates: Record<string, TechniqueInfo[]> = Object.fromEntries(groups.map(g => [g, catalog.tls.filter(t => t.groups.includes(g))]));
+    const candidates: Record<string, TechniqueInfo[]> = Object.fromEntries(groups.map(g => [g, list(g)]));
     const total = Math.max(...groups.map(g => candidates[g].length));
     const locked = new Map<string, string>();
     for (let i = 0; i < total && !cancel; i++) {
       const testing = groups.filter(g => !locked.has(g) && i < candidates[g].length);
       if (testing.length === 0) break;
-      testing.forEach(g => { if (g === 'youtube') recipe.youtube = candidates[g][i].id; else recipe.sites = candidates[g][i].id; });
+      testing.forEach(g => { recipe[SLOT[g]] = candidates[g][i].id; });
       emit('tune', { index: i, total, state: 'testing', error: null, groups: testing.map(g => ({ group: g, techniqueId: candidates[g][i].id, state: 'testing', passed: 0, checks: 0, latencyMs: null, problem: null })) });
       await start();
       await sleep(700);
       const results = testing.map(g => {
         const id = candidates[g][i].id;
         const ok = works[g].has(id);
-        const checks = g === 'youtube' ? 4 : 4;
+        const checks = g === 'voice' ? 3 : 4;
         const passed = ok ? checks : Math.random() < 0.3 ? 2 : 0;
         const verdict = { passed, total: checks, latencyMs: 80, testedAt: new Date().toISOString(), problem: ok ? null : 'Соединение замирает', ratio: passed / checks };
-        catalog.tls.find(t => t.id === id)!.verdicts[g] = verdict;
+        list(g).find(t => t.id === id)!.verdicts[g] = verdict;
         if (ok) locked.set(g, id);
         return { group: g, techniqueId: id, state: ok ? 'passed' : passed > 0 ? 'partial' : 'failed', passed, checks, latencyMs: ok ? 80 : null, problem: ok ? null : 'discord.com: соединение замирает' } as TuneRound['groups'][number];
       });
       emit('tune', { index: i, total, state: results.every(r => r.state === 'passed') ? 'passed' : 'partial', groups: results, error: null });
     }
-    locked.forEach((id, g) => { if (g === 'youtube') recipe.youtube = id; else recipe.sites = id; });
+    locked.forEach((id, g) => { recipe[SLOT[g]] = id; });
     snap.activity = null; snap.tuning = false; snap.tunedAt = new Date().toISOString(); snap.recipe = { ...recipe }; push();
     await runChecks();
     return locked.size === groups.length;
@@ -180,11 +187,11 @@ function createMockApi(): Api {
     getSnapshot: async () => structuredClone(snap),
     getTechniques: async () => { await ready; return structuredClone(catalog); },
     connect: async () => {
-      if (!snap.tunedAt) { emit('notice', { kind: 'info', text: 'Эта сеть ещё не проверялась — подбираю способ обхода.' }); await tune(['youtube', 'sites']); return; }
+      if (!snap.tunedAt) { emit('notice', { kind: 'info', text: 'Эта сеть ещё не проверялась — подбираю способ обхода.' }); await tune(['youtube', 'sites', 'voice']); return; }
       await start(); write('success', 'Обход работает.'); void runChecks();
     },
     disconnect: async () => { cancel = true; snap.engine = { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null }; push(); write('info', 'Обход выключен.'); },
-    tune: async () => { void tune(['youtube', 'sites']); },
+    tune: async () => { void tune(['youtube', 'sites', 'voice']); },
     cancel: async () => { cancel = true; },
     runChecks: async custom => runChecks(custom),
     getSystemChecks: async () => {
@@ -212,14 +219,13 @@ function createMockApi(): Api {
     repair: async (issue, value) => {
       snap.activity = 'repair'; push();
       try {
-        if (issue === 'youtube' || issue === 'discord') {
+        if (issue === 'youtube' || issue === 'discord' || issue === 'voice') {
           snap.activity = null;
-          const ok = await tune([issue === 'youtube' ? 'youtube' : 'sites']);
+          const ok = await tune([issue === 'discord' ? 'sites' : issue]);
           return ok ? { kind: 'success', message: `Подобрал новый способ: ${issue === 'youtube' ? 'YouTube' : 'Сайты и Discord'} открывается. Обновите страницу.`, askFeedback: false } : { kind: 'error', message: 'Не удалось открыть ни одним способом. Откройте «Диагностику».', askFeedback: false };
         }
         await sleep(1400);
         switch (issue) {
-          case 'voice': return { kind: 'info', message: 'Включил другой способ для голоса (2 из 6). Перезайдите в голосовой канал и проверьте.', askFeedback: true };
           case 'game': return { kind: 'info', message: 'Включил режим для игр. Перезапустите игру и проверьте.', askFeedback: true };
           case 'site': return { kind: 'success', message: `${value} теперь открывается.`, askFeedback: false };
           case 'exclude': return { kind: 'success', message: `Rafferty больше не трогает ${value}. Обновите страницу.`, askFeedback: false };
@@ -229,11 +235,19 @@ function createMockApi(): Api {
         snap.activity = null; push();
       }
     },
+    stepTechnique: async (group, delta) => {
+      await ready;
+      const all = list(group);
+      const index = all.findIndex(t => t.id === recipe[SLOT[group]]);
+      recipe[SLOT[group]] = all[(index + Math.sign(delta) + all.length) % all.length].id;
+      snap.recipe = { ...recipe }; push();
+      if (snap.engine.state === 'running') { await start(); void runChecks(); }
+    },
     selfTest: async () => { snap.activity = 'selftest'; push(); await sleep(2500); snap.activity = null; push(); return Array.from({ length: 20 }, (_, i) => ({ label: `Набор ${i + 1}`, ok: true, error: null })); },
     saveReport: async () => 'C:\\Users\\user\\Desktop\\Rafferty-отчёт.txt',
     getLog: async () => [...log],
     getCommandLine: async () => 'rafferty-engine.exe --wf-tcp-out=80,443 --wf-udp-out=443,50000-50100 --lua-init=@rafferty-blobs.lua …',
-    getAbout: async () => ({ version: '2.0.1', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 35 }),
+    getAbout: async () => ({ version: '2.0.2', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 35 }),
     openDataFolder: async () => {},
     openLicenses: async () => {},
     getWindowState: async () => ({ maximized: false }),

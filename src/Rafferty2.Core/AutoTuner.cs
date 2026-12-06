@@ -88,7 +88,7 @@ public sealed class AutoTuner(
                     results[group].Add(result);
                     var again = confirming.Contains(group);
                     log.Write(result.State == TuneStepState.Passed ? LogLevel.Success : LogLevel.Info,
-                        $"  {GroupName(group)} · {library.Tls(result.TechniqueId).Name}{(again ? " (повтор)" : "")}: {result.Passed}/{result.Checks}{(result.Problem is null ? "" : $" — {result.Problem}")}");
+                        $"  {GroupName(group)} · {library.ForGroup(group, result.TechniqueId).Name}{(again ? " (повтор)" : "")}: {result.Passed}/{result.Checks}{(result.Problem is null ? "" : $" — {result.Problem}")}");
 
                     if (request.Mode == TuneMode.Quick && result.State == TuneStepState.Passed)
                     {
@@ -206,12 +206,24 @@ public sealed class AutoTuner(
     {
         TuneGroups.Youtube => recipe with { Youtube = techniqueId },
         TuneGroups.Sites => recipe with { Sites = techniqueId },
+        TuneGroups.Voice => recipe with { Voice = techniqueId },
         _ => throw new ArgumentOutOfRangeException(nameof(group))
     };
 
-    public static string TechniqueOf(Recipe recipe, string group) => group == TuneGroups.Youtube ? recipe.Youtube : recipe.Sites;
+    public static string TechniqueOf(Recipe recipe, string group) => group switch
+    {
+        TuneGroups.Youtube => recipe.Youtube,
+        TuneGroups.Sites => recipe.Sites,
+        TuneGroups.Voice => recipe.Voice,
+        _ => throw new ArgumentOutOfRangeException(nameof(group))
+    };
 
-    public static string GroupName(string group) => group == TuneGroups.Youtube ? "YouTube" : "Сайты и Discord";
+    public static string GroupName(string group) => group switch
+    {
+        TuneGroups.Youtube => "YouTube",
+        TuneGroups.Voice => "Голос Discord",
+        _ => "Сайты и Discord"
+    };
 }
 
 public static class NetworkId

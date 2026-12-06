@@ -1,17 +1,21 @@
+import { useState } from 'react';
 import { api } from '../bridge';
 import { ago, techniqueName, useStore } from '../store';
-import type { HostCheck, Snapshot, TargetReport } from '../types';
+import type { HostCheck, Recipe, Snapshot, TargetReport } from '../types';
 import { Lamp, type LampState } from '../components/Lamp';
 import { Icon, type IconName } from '../components/Icon';
 import { Spinner, StatusMark } from '../components/Controls';
 
-const SERVICES: { id: string; name: string; icon: IconName }[] = [
-  { id: 'youtube', name: 'YouTube', icon: 'play' },
-  { id: 'discord', name: 'Discord', icon: 'message' },
+/** Services on the home page; those with a group show their alt and arrows to switch it. */
+const SERVICES: { id: string; name: string; icon: IconName; group?: 'youtube' | 'sites' | 'voice'; units?: string }[] = [
+  { id: 'youtube', name: 'YouTube', icon: 'play', group: 'youtube' },
+  { id: 'discord', name: 'Discord', icon: 'message', group: 'sites' },
+  { id: 'voice', name: 'Голос Discord', icon: 'mic', group: 'voice', units: 'серверов' },
   { id: 'internet', name: 'Интернет', icon: 'globe' },
 ];
 
-const GROUP_NAMES: Record<string, string> = { youtube: 'YouTube', sites: 'Discord и сайты' };
+const GROUP_NAMES: Record<string, string> = { youtube: 'YouTube', sites: 'Discord и сайты', voice: 'Голос Discord' };
+const TUNE_GROUPS = ['youtube', 'sites', 'voice'] as const;
 
 interface Status { title: string; text: string; lamp: LampState }
 
@@ -29,8 +33,8 @@ function describe(s: Snapshot, reports: TargetReport[] | null): Status {
   const broken = reports.filter(r => r.id !== 'internet' && r.health !== 'working');
   const offline = reports.find(r => r.id === 'internet')?.health === 'blocked';
   if (offline) return { lamp: 'trouble', title: 'Нет интернета', text: 'Не открываются даже обычные сайты. Проверьте подключение к сети.' };
-  if (broken.length === 0) return { lamp: 'lit', title: 'Всё работает', text: 'YouTube и Discord открываются. Можно свернуть окно — Rafferty останется в трее.' };
-  return { lamp: 'trouble', title: 'Работает не всё', text: `${broken.map(r => r.name).join(' и ')} пока не открывается. Нажмите «Что-то не работает?» — Rafferty подберёт другой способ.` };
+  if (broken.length === 0) return { lamp: 'lit', title: 'Всё работает', text: 'YouTube, Discord и голосовые звонки работают. Можно свернуть окно — Rafferty останется в трее.' };
+  return { lamp: 'trouble', title: 'Работает не всё', text: `${broken.map(r => r.name).join(' и ')} пока не работает. Переключите альт стрелками ниже или нажмите «Что-то не работает?» — Rafferty подберёт сам.` };
 }
 
 export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnostics(): void }) {
@@ -60,14 +64,14 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
 
           {s.activity === 'tuning' && tune.round && (
             <ul className="tune-lines" aria-live="polite">
-              {['youtube', 'sites'].filter(g => tune.found[g] || tune.round!.groups.some(r => r.group === g)).map(g => {
+              {TUNE_GROUPS.filter(g => tune.found[g] || tune.round!.groups.some(r => r.group === g)).map(g => {
                 const found = tune.found[g];
                 const current = tune.round!.groups.find(r => r.group === g);
                 return (
                   <li key={g} className={found ? 'is-found' : undefined}>
                     <StatusMark tone={found ? 'ok' : 'busy'} />
                     <span className="tune-group">{GROUP_NAMES[g]}</span>
-                    <span className="tune-what">{found ? `работает: «${techniqueName(techniques, found)}»` : current ? `пробую «${techniqueName(techniques, current.techniqueId)}»` : ''}</span>
+                    <span className="tune-what">{found ? `работает ${techniqueName(techniques, found)}` : current ? `пробую ${techniqueName(techniques, current.techniqueId)}` : ''}</span>
                   </li>
                 );
               })}
@@ -106,10 +110,14 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
 
       <section className="services" aria-label="Сервисы">
         {SERVICES.map(service => (
-          <ServiceTile key={service.id} name={service.name} icon={service.icon}
+          <ServiceTile key={service.id} name={service.name} icon={service.icon} units={service.units}
             report={s.lastReports?.find(r => r.id === service.id) ?? null}
             live={s.checking ? [...liveChecks.values()].filter(h => h.targetId === service.id) : null}
-            checking={s.checking} />
+            checking={s.checking}
+            alt={service.group ? (
+              <AltSwitch group={service.group} name={techniqueName(techniques, s.recipe[SLOT[service.group]])}
+                disabled={busy || !s.isAdministrator} />
+            ) : null} />
         ))}
       </section>
 
@@ -127,20 +135,46 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
   );
 }
 
-function ServiceTile({ name, icon, report, live, checking }: { name: string; icon: IconName; report: TargetReport | null; live: HostCheck[] | null; checking: boolean }) {
+const SLOT: Record<'youtube' | 'sites' | 'voice', keyof Recipe> = { youtube: 'youtube', sites: 'sites', voice: 'voice' };
+
+/** "‹ Альт 3 ›": one click switches the alt and the sites are checked again right away. */
+function AltSwitch({ group, name, disabled }: { group: string; name: string; disabled: boolean }) {
+  const { run } = useStore();
+  const [switching, setSwitching] = useState(false);
+  const step = (delta: number) => {
+    setSwitching(true);
+    void run(() => api.stepTechnique(group, delta)).finally(() => setSwitching(false));
+  };
+  const off = disabled || switching;
+  return (
+    <span className="alt-switch">
+      <button type="button" className="alt-step" onClick={() => step(-1)} disabled={off} aria-label={`Предыдущий альт для ${GROUP_NAMES[group]}`} title="Предыдущий альт">
+        <Icon name="back" size={14} />
+      </button>
+      <span className="alt-name" aria-live="polite">{switching ? <Spinner size={12} /> : name}</span>
+      <button type="button" className="alt-step" onClick={() => step(1)} disabled={off} aria-label={`Следующий альт для ${GROUP_NAMES[group]}`} title="Следующий альт">
+        <Icon name="chevron" size={14} />
+      </button>
+    </span>
+  );
+}
+
+function ServiceTile({ name, icon, report, live, checking, alt, units = 'адресов' }: {
+  name: string; icon: IconName; report: TargetReport | null; live: HostCheck[] | null; checking: boolean; alt: React.ReactNode; units?: string;
+}) {
   let tone: 'ok' | 'warn' | 'bad' | 'idle' | 'busy' = 'idle';
   let label = 'Не проверено';
   let detail = '';
   if (checking) {
     tone = 'busy';
     label = 'Проверяю';
-    if (live && live.length > 0) detail = `${live.filter(h => h.ok).length} из ${live.length} открылось`;
+    if (live && live.length > 0) detail = `${live.filter(h => h.ok).length} из ${live.length} ответило`;
   } else if (report) {
     const ok = report.hosts.filter(h => h.ok);
     const latency = ok.length ? Math.round(ok.reduce((sum, h) => sum + (h.latencyMs ?? 0), 0) / ok.length) : null;
-    if (report.health === 'working') { tone = 'ok'; label = 'Открывается'; detail = latency ? `отклик ${latency} мс` : ''; }
-    else if (report.health === 'partial') { tone = 'warn'; label = 'Частично'; detail = `${ok.length} из ${report.hosts.length} адресов`; }
-    else if (report.health === 'blocked') { tone = 'bad'; label = 'Не открывается'; detail = report.hosts.find(h => h.problem)?.problem ?? ''; }
+    if (report.health === 'working') { tone = 'ok'; label = 'Работает'; detail = latency ? `отклик ${latency} мс` : ''; }
+    else if (report.health === 'partial') { tone = 'warn'; label = 'Частично'; detail = `${ok.length} из ${report.hosts.length} ${units}`; }
+    else if (report.health === 'blocked') { tone = 'bad'; label = 'Не работает'; detail = report.hosts.find(h => h.problem)?.problem ?? ''; }
   }
   return (
     <div className={`service is-${tone}`}>
@@ -148,6 +182,7 @@ function ServiceTile({ name, icon, report, live, checking }: { name: string; ico
       <span className="service-name">{name}</span>
       <span className="service-state"><StatusMark tone={tone} /> {label}</span>
       <span className="service-detail" title={detail}>{detail}</span>
+      {alt && <span className="service-alt">{alt}</span>}
     </div>
   );
 }

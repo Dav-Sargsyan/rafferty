@@ -25,13 +25,21 @@ public static class ProbeTargets
     public static readonly ProbeTarget Discord = new("discord", "Discord",
         [new("discord.com", 128 * 1024), new("gateway.discord.gg"), new("cdn.discordapp.com"), new("updates.discord.com")], TuneGroups.Sites);
 
+    /// <summary>Discord voice servers, found and checked by <see cref="VoiceProbe"/>.</summary>
+    public static readonly ProbeTarget Voice = new(VoiceProbe.TargetId, "Голос Discord", [], TuneGroups.Voice);
+
     /// <summary>Sites that are never blocked: if they fail too, the problem is the connection itself.</summary>
     public static readonly ProbeTarget Internet = new("internet", "Интернет",
         [new("ya.ru"), new("www.google.com")], null);
 
-    public static readonly IReadOnlyList<ProbeTarget> All = [Youtube, Discord, Internet];
+    public static readonly IReadOnlyList<ProbeTarget> All = [Youtube, Discord, Voice, Internet];
 
-    public static ProbeTarget ForGroup(string group) => group == TuneGroups.Youtube ? Youtube : Discord;
+    public static ProbeTarget ForGroup(string group) => group switch
+    {
+        TuneGroups.Youtube => Youtube,
+        TuneGroups.Voice => Voice,
+        _ => Discord
+    };
 }
 
 public enum CheckOutcome { Ok, Timeout, Stalled, Reset, Dns, Certificate, Unsupported, Error }
@@ -86,7 +94,10 @@ public sealed class Probe
             progress?.Report(result);
             return result;
         })).ToArray();
-        var results = await Task.WhenAll(hostTasks).ConfigureAwait(false);
+        var voice = list.Any(t => t.Id == VoiceProbe.TargetId)
+            ? VoiceProbe.RunAsync(options, progress, token)
+            : Task.FromResult<IReadOnlyList<HostCheck>>([]);
+        var results = (await Task.WhenAll(hostTasks).ConfigureAwait(false)).Concat(await voice.ConfigureAwait(false)).ToArray();
         return list.Select(target =>
         {
             var hosts = results.Where(r => r.TargetId == target.Id).ToArray();

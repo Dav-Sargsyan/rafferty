@@ -8,7 +8,7 @@ import { Spinner } from './Controls';
 const ISSUES: { id: Issue; icon: IconName; title: string; hint: string }[] = [
   { id: 'youtube', icon: 'play', title: 'YouTube не открывается или видео тормозит', hint: 'Подберу другой способ для YouTube' },
   { id: 'discord', icon: 'message', title: 'Discord не загружается', hint: 'Подберу другой способ для Discord и сайтов' },
-  { id: 'voice', icon: 'mic', title: 'В Discord не слышно голос', hint: 'Переключу способ для голосовых каналов' },
+  { id: 'voice', icon: 'mic', title: 'В Discord не слышно голос', hint: 'Подберу альт, с которым голосовые серверы отвечают' },
   { id: 'game', icon: 'gamepad', title: 'Игра не подключается', hint: 'Включу режим для игр' },
   { id: 'site', icon: 'globe', title: 'Не открывается другой сайт', hint: 'Добавлю его и проверю' },
   { id: 'exclude', icon: 'block', title: 'Какой-то сайт сломался после включения', hint: 'Rafferty перестанет его трогать' },

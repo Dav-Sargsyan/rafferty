@@ -288,7 +288,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 .services {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--line-soft);
   border-radius: 16px;
@@ -296,7 +296,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .service {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-areas: 'icon name' 'state state' 'detail detail';
+  grid-template-areas: 'icon name' 'state state' 'detail detail' 'alt alt';
+  align-content: start;
   column-gap: 10px;
   row-gap: 4px;
   padding: 16px 20px 18px;
@@ -307,6 +308,20 @@ ul { list-style: none; margin: 0; padding: 0; }
 .service-name { grid-area: name; font-weight: 600; font-size: var(--step-1); }
 .service-state { grid-area: state; display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text); }
 .service-detail { grid-area: detail; color: var(--faint); font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 18px; }
+.service-alt { grid-area: alt; margin-top: 8px; }
+.alt-switch {
+  display: inline-grid;
+  grid-template-columns: 26px minmax(64px, auto) 26px;
+  align-items: center;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--ink);
+}
+.alt-name { text-align: center; font-variant-numeric: tabular-nums; font-size: var(--step--1); color: var(--text); display: grid; place-items: center; min-height: 26px; }
+.alt-step { appearance: none; border: 0; padding: 0; background: transparent; cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; color: var(--muted); }
+.alt-step:hover:not(:disabled) { color: var(--lamp); background: var(--surface); }
+.alt-step:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+.alt-step:disabled { opacity: 0.4; cursor: default; }
 .service.is-ok .service-icon { color: var(--ok); }
 .service.is-bad .service-icon { color: var(--bad); }
 .service.is-warn .service-icon { color: var(--lamp); }

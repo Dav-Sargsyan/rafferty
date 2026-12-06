@@ -42,7 +42,7 @@ const SLOTS: { key: keyof Recipe; label: string; hint: string; source: 'tls' | '
   { key: 'youtube', label: 'YouTube (TLS)', hint: 'Сайт и видео YouTube', source: 'tls', group: 'youtube' },
   { key: 'sites', label: 'Сайты и Discord (TLS, HTTP)', hint: 'Discord, свои сайты и встроенный список', source: 'tls', group: 'sites' },
   { key: 'quic', label: 'QUIC (UDP 443)', hint: 'Быстрый протокол YouTube и Google', source: 'quic' },
-  { key: 'voice', label: 'Голос Discord (UDP)', hint: 'Голосовые каналы и звонки', source: 'voice' },
+  { key: 'voice', label: 'Голос Discord (UDP)', hint: 'Голосовые каналы и звонки', source: 'voice', group: 'voice' },
   { key: 'gameUdp', label: 'Игры (UDP)', hint: 'Работает при включённом режиме для игр', source: 'gameUdp' },
 ];
 

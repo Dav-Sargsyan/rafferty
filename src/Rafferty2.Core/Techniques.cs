@@ -57,7 +57,13 @@ public static class TuneGroups
 {
     public const string Youtube = "youtube";
     public const string Sites = "sites";
-    public static readonly IReadOnlyList<string> All = [Youtube, Sites];
+    public const string Voice = "voice";
+
+    /// <summary>Every group that is tuned and checked.</summary>
+    public static readonly IReadOnlyList<string> All = [Youtube, Sites, Voice];
+
+    /// <summary>Groups whose techniques come from the shared TLS list.</summary>
+    public static readonly IReadOnlyList<string> Tls = [Youtube, Sites];
 }
 
 public sealed record TechniqueLibrary
@@ -82,7 +88,12 @@ public sealed record TechniqueLibrary
     public Technique Voice(string id) => Find(VoiceTechniques, id, "приём для голоса");
     public Technique GameUdp(string id) => Find(GameUdpTechniques, id, "приём для игр");
 
-    public IReadOnlyList<Technique> Candidates(string group) => TlsTechniques.Where(t => t.OfferedTo(group)).ToArray();
+    public IReadOnlyList<Technique> Candidates(string group) => group == TuneGroups.Voice
+        ? VoiceTechniques
+        : TlsTechniques.Where(t => t.OfferedTo(group)).ToArray();
+
+    /// <summary>A technique of one tuning group by id.</summary>
+    public Technique ForGroup(string group, string id) => group == TuneGroups.Voice ? Voice(id) : Tls(id);
 
     /// <summary>Replaces unknown ids (for example after an update removed a technique) with defaults.</summary>
     public Recipe Repair(Recipe? recipe)
@@ -131,7 +142,7 @@ public sealed record TechniqueLibrary
                 if (!global.StartsWith("--", StringComparison.Ordinal) || global.Any(c => char.IsWhiteSpace(c) || c == '"'))
                     throw new InvalidDataException($"{technique.Id}: недопустимый параметр «{global}».");
             foreach (var group in technique.Groups)
-                if (!TuneGroups.All.Contains(group)) throw new InvalidDataException($"{technique.Id}: неизвестная группа {group}.");
+                if (!TuneGroups.Tls.Contains(group)) throw new InvalidDataException($"{technique.Id}: неизвестная группа {group}.");
             if (technique.Http is not null and not "same") throw new InvalidDataException($"{technique.Id}: http может быть только \"same\".");
         }
         foreach (var technique in TlsTechniques)

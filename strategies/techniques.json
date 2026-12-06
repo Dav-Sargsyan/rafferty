@@ -3,14 +3,14 @@
   "tls": [
     {
       "id": "overlap",
-      "name": "Нахлёст",
+      "name": "Альт 1",
       "about": "Первый кусок рукопожатия перекрывается безобидными данными, DPI склеивает неверный текст.",
       "tls": ["multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"],
       "http": "same"
     },
     {
       "id": "decoy-split",
-      "name": "Приманка и разрез",
+      "name": "Альт 2",
       "about": "Перед настоящим рукопожатием уходит подделка со старой отметкой времени, само рукопожатие режется по имени сайта.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=6",
@@ -19,7 +19,7 @@
     },
     {
       "id": "host-mask",
-      "name": "Маска имени",
+      "name": "Альт 3",
       "about": "Имя сайта прячется между двумя поддельными именами.",
       "groups": ["youtube"],
       "tls": ["hostfakesplit:host=www.google.com:tcp_ts=-600000:repeats=4"],
@@ -27,14 +27,14 @@
     },
     {
       "id": "host-mask-ru",
-      "name": "Маска имени (рунет)",
+      "name": "Альт 4",
       "about": "То же, но подделки выглядят как российский сайт, который DPI пропускает.",
       "tls": ["hostfakesplit:host=ya.ru:tcp_ts=-600000:repeats=4"],
       "http": "same"
     },
     {
       "id": "deep-disorder",
-      "name": "Глубокая путаница",
+      "name": "Альт 5",
       "about": "Пустые и поддельные пакеты с чужими номерами, затем рукопожатие уходит кусками в обратном порядке.",
       "globals": ["--blob=zero4:0x00000000"],
       "tls": [
@@ -46,20 +46,20 @@
     },
     {
       "id": "overlap-multi",
-      "name": "Нахлёст на четыре части",
+      "name": "Альт 6",
       "about": "Рукопожатие режется в четырёх местах вокруг имени сайта, первый кусок с нахлёстом.",
       "tls": ["multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3"],
       "http": "same"
     },
     {
       "id": "decoy-badseq",
-      "name": "Приманка с чужим номером",
+      "name": "Альт 7",
       "about": "Подделка с неверным номером пакета: сервер её отбросит, DPI — нет.",
       "tls": ["fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"]
     },
     {
       "id": "badsum-split",
-      "name": "Битая приманка",
+      "name": "Альт 8",
       "about": "Подделка с испорченной контрольной суммой: до сайта она не доходит, а DPI её читает. Рукопожатие режется надвое.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:badsum:repeats=6",
@@ -69,20 +69,20 @@
     },
     {
       "id": "decoy-google",
-      "name": "Приманка Google",
+      "name": "Альт 9",
       "about": "Перед рукопожатием уходит настоящее рукопожатие google.com со старой отметкой времени.",
       "tls": ["fake:blob=tls_google:tcp_ts=-600000:repeats=6"]
     },
     {
       "id": "overlap-short",
-      "name": "Короткий нахлёст",
+      "name": "Альт 10",
       "about": "Разрез после второго байта с нахлёстом.",
       "tls": ["multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google"],
       "http": "same"
     },
     {
       "id": "decoy-overlap",
-      "name": "Приманка и нахлёст",
+      "name": "Альт 11",
       "about": "Серия подделок Google, затем рукопожатие с нахлёстом.",
       "tls": [
         "fake:blob=tls_google:tcp_ts=-600000:repeats=8",
@@ -92,7 +92,7 @@
     },
     {
       "id": "md5-disorder",
-      "name": "Подпись MD5",
+      "name": "Альт 12",
       "about": "Подделки помечены подписью MD5, которую серверы отбрасывают. Рукопожатие уходит в обратном порядке.",
       "tls": [
         "fake:blob=tls_google:tcp_md5:repeats=6",
@@ -102,7 +102,7 @@
     },
     {
       "id": "decoy-split-badseq",
-      "name": "Приманка и разрез с чужим номером",
+      "name": "Альт 13",
       "about": "Подделки с неверным номером пакета и разрез рукопожатия у имени сайта.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8",
@@ -112,7 +112,7 @@
     },
     {
       "id": "far-decoy-overlap",
-      "name": "Дальняя приманка и нахлёст",
+      "name": "Альт 14",
       "about": "Подделка с номером далеко вне окна и рукопожатие с нахлёстом.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:repeats=8",
@@ -122,7 +122,7 @@
     },
     {
       "id": "zero-overlap",
-      "name": "Пустышки и нахлёст",
+      "name": "Альт 15",
       "about": "Пустые пакеты, подделка и разрез в трёх местах с нахлёстом.",
       "globals": ["--blob=zero4:0x00000000"],
       "tls": [
@@ -134,7 +134,7 @@
     },
     {
       "id": "ttl-disorder",
-      "name": "Короткоживущая приманка",
+      "name": "Альт 16",
       "about": "Подделки гаснут через четыре узла сети: DPI их видит, сайт — нет. Рукопожатие уходит в обратном порядке.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:ip_ttl=4:repeats=6",
@@ -144,7 +144,7 @@
     },
     {
       "id": "syn-disorder",
-      "name": "Данные в начале соединения",
+      "name": "Альт 17",
       "about": "Подделка прямо в пакете открытия соединения, затем путаница из подделок и рукопожатие в обратном порядке.",
       "groups": ["sites"],
       "pre": ["syndata"],
@@ -157,7 +157,7 @@
     },
     {
       "id": "decoy-ru-overlap",
-      "name": "Российская приманка и нахлёст",
+      "name": "Альт 18",
       "about": "Подделки под российский сервис и рукопожатие с нахлёстом из той же подделки.",
       "tls": [
         "fake:blob=stun2:tcp_ts=-600000:repeats=8",
@@ -168,7 +168,7 @@
     },
     {
       "id": "md5-host-mask",
-      "name": "Маска имени с подписью",
+      "name": "Альт 19",
       "about": "Имя сайта между поддельными, подделки помечены подписью MD5.",
       "groups": ["sites"],
       "tls": ["hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"],
@@ -176,7 +176,7 @@
     },
     {
       "id": "decoy-ru-disorder",
-      "name": "Российская приманка и путаница",
+      "name": "Альт 20",
       "about": "Подделки под российский сайт с чужими номерами, рукопожатие в обратном порядке.",
       "tls": [
         "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3",
@@ -189,25 +189,25 @@
   "quic": [
     {
       "id": "quic-decoy",
-      "name": "Приманка",
+      "name": "Альт 1",
       "about": "Поддельное начало QUIC-соединения Google.",
       "actions": ["fake:blob=quic_google:repeats=6"]
     },
     {
       "id": "quic-pair",
-      "name": "Двойная приманка",
+      "name": "Альт 2",
       "about": "Две разные подделки и повтор настоящего пакета.",
       "actions": ["fake:blob=quic_google2:repeats=4", "fake:blob=quic_google3:repeats=1", "send:repeats=1:dir=out"]
     },
     {
       "id": "quic-padding",
-      "name": "Приманка и добивка",
+      "name": "Альт 3",
       "about": "Подделки и случайное увеличение длины пакета.",
       "actions": ["fake:blob=quic_google2:repeats=2", "fake:blob=quic_google3:repeats=1", "udplen:increment=32:min=1200:max=1300"]
     },
     {
       "id": "quic-heavy",
-      "name": "Плотная приманка",
+      "name": "Альт 4",
       "about": "Много одинаковых подделок подряд.",
       "actions": ["fake:blob=quic_google:repeats=11"]
     }
@@ -215,13 +215,13 @@
   "voice": [
     {
       "id": "voice-standard",
-      "name": "Стандартный",
+      "name": "Альт 1",
       "about": "Подделка под голосовой пакет Discord.",
       "actions": ["fake:blob=discord_fake:repeats=6"]
     },
     {
       "id": "voice-wide",
-      "name": "Широкий",
+      "name": "Альт 2",
       "about": "Подделки перед первыми тремя пакетами звонка, даже если программа не узнала в них Discord. Для приложения Discord, когда в браузере голос работает, а в приложении нет.",
       "l7": "discord,stun,unknown",
       "ports": "19294-19344,50000-65535",
@@ -230,20 +230,20 @@
     },
     {
       "id": "voice-all-ports",
-      "name": "Все порты",
+      "name": "Альт 3",
       "about": "Как стандартный, но на всех портах, которые Discord выдаёт для звонков, а не только на основных.",
       "ports": "19294-19344,50000-65535",
       "actions": ["fake:blob=discord_fake:repeats=6"]
     },
     {
       "id": "voice-quic",
-      "name": "С приманкой QUIC",
+      "name": "Альт 4",
       "about": "Подделка Discord и подделка QUIC.",
       "actions": ["fake:blob=discord_fake:repeats=6", "fake:blob=quic_google2:repeats=3"]
     },
     {
       "id": "voice-stun",
-      "name": "Раздельный",
+      "name": "Альт 5",
       "about": "Разные подделки для поиска адреса и для STUN.",
       "split": true,
       "actions": ["fake:blob=stun:repeats=3", "fake:blob=discord_fake:repeats=3"],
@@ -251,13 +251,13 @@
     },
     {
       "id": "voice-quic-first",
-      "name": "QUIC впереди",
+      "name": "Альт 6",
       "about": "Сначала подделки QUIC, потом Discord.",
       "actions": ["fake:blob=quic_google2:repeats=5", "fake:blob=discord_fake:repeats=2"]
     },
     {
       "id": "voice-rutube",
-      "name": "Российская приманка",
+      "name": "Альт 7",
       "about": "Подделка под российский видеосервис.",
       "actions": ["fake:blob=quic_rutube:repeats=6"]
     }
@@ -265,28 +265,28 @@
   "gameUdp": [
     {
       "id": "game-standard",
-      "name": "Стандартный",
+      "name": "Альт 1",
       "about": "Подделки в первых двух пакетах игры.",
       "range": "-n2",
       "actions": ["fake:blob=game_fake:repeats=12:payload=all"]
     },
     {
       "id": "game-long",
-      "name": "Длинный",
+      "name": "Альт 2",
       "about": "Подделки в первых четырёх пакетах.",
       "range": "-n4",
       "actions": ["fake:blob=game_fake:repeats=10:payload=all"]
     },
     {
       "id": "game-heavy",
-      "name": "Плотный",
+      "name": "Альт 3",
       "about": "Больше подделок в первых трёх пакетах.",
       "range": "-n3",
       "actions": ["fake:blob=game_fake:repeats=14:payload=all"]
     },
     {
       "id": "game-steam",
-      "name": "Приманка Steam",
+      "name": "Альт 4",
       "about": "Подделка под QUIC Steam.",
       "range": "-n3",
       "actions": ["fake:blob=quic_steam:repeats=8:payload=all"]

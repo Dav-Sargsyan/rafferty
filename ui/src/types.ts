@@ -191,6 +191,7 @@ export interface Api {
   addToList(id: string, value: string): Promise<boolean>;
   removeFromList(id: string, value: string): Promise<boolean>;
   repair(issue: Issue, value?: string): Promise<RepairResult>;
+  stepTechnique(group: string, delta: number): Promise<void>;
   selfTest(): Promise<SelfTestResult[]>;
   saveReport(): Promise<string>;
   getLog(): Promise<LogLine[]>;

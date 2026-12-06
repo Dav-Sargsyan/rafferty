@@ -135,14 +135,13 @@ public sealed class RaffertyCore : IAsyncDisposable
     public TechniqueCatalog Techniques()
     {
         var memory = Memory();
-        TechniqueInfo Info(Technique t, bool tls) => new(t.Id, t.Name, t.About,
-            tls ? TuneGroups.All.Where(t.OfferedTo).ToArray() : [],
-            tls ? TuneGroups.All.Where(g => memory?.For(g)?.ContainsKey(t.Id) == true).ToDictionary(g => g, g => memory!.For(g)![t.Id]) : new Dictionary<string, TechniqueVerdict>());
+        TechniqueInfo Info(Technique t, IReadOnlyList<string> groups) => new(t.Id, t.Name, t.About, groups,
+            groups.Where(g => memory?.For(g)?.ContainsKey(t.Id) == true).ToDictionary(g => g, g => memory!.For(g)![t.Id]));
         return new(
-            Library.TlsTechniques.Select(t => Info(t, true)).ToArray(),
-            Library.QuicTechniques.Select(t => Info(t, false)).ToArray(),
-            Library.VoiceTechniques.Select(t => Info(t, false)).ToArray(),
-            Library.GameUdpTechniques.Select(t => Info(t, false)).ToArray());
+            Library.TlsTechniques.Select(t => Info(t, TuneGroups.Tls.Where(t.OfferedTo).ToArray())).ToArray(),
+            Library.QuicTechniques.Select(t => Info(t, [])).ToArray(),
+            Library.VoiceTechniques.Select(t => Info(t, [TuneGroups.Voice])).ToArray(),
+            Library.GameUdpTechniques.Select(t => Info(t, [])).ToArray());
     }
 
     public IReadOnlyList<string> Arguments(Recipe recipe) => _builder.Build(recipe, _settings);
@@ -232,7 +231,7 @@ public sealed class RaffertyCore : IAsyncDisposable
                 await StartCoreAsync(result.Recipe).ConfigureAwait(false);
                 var names = string.Join(", ", groups.Select(g => AutoTuner.GroupName(g)));
                 Notify(result.FullyWorking ? "success" : "warning", result.FullyWorking
-                    ? $"Готово: {names} открываются."
+                    ? $"Готово: {names} — всё работает."
                     : $"Нашёл лучший вариант, но открывается не всё: {Describe(result)}. Попробуйте «Диагностику».");
             }
             else
@@ -332,17 +331,11 @@ public sealed class RaffertyCore : IAsyncDisposable
             {
                 case "youtube":
                 case "discord":
-                {
-                    var group = issue == "youtube" ? TuneGroups.Youtube : TuneGroups.Sites;
-                    var result = await TuneCoreAsync(TuneMode.Quick, [group], avoidCurrent: "yes", null).ConfigureAwait(false);
-                    return Explain(result, group);
-                }
                 case "voice":
                 {
-                    var next = Next(Library.VoiceTechniques, Recipe().Voice);
-                    await ApplyRecipeAsync(Recipe() with { Voice = next.Id }).ConfigureAwait(false);
-                    var position = Library.VoiceTechniques.ToList().FindIndex(t => t.Id == next.Id) + 1;
-                    return new("info", $"Включил другой способ для голоса ({position} из {Library.VoiceTechniques.Count}). Перезайдите в голосовой канал и проверьте.", AskFeedback: true);
+                    var group = issue switch { "youtube" => TuneGroups.Youtube, "voice" => TuneGroups.Voice, _ => TuneGroups.Sites };
+                    var result = await TuneCoreAsync(TuneMode.Quick, [group], avoidCurrent: "yes", null).ConfigureAwait(false);
+                    return Explain(result, group);
                 }
                 case "game":
                 {
@@ -407,14 +400,21 @@ public sealed class RaffertyCore : IAsyncDisposable
         }
     }
 
-    private static RepairResult Explain(TuneResult result, string group)
+    private RepairResult Explain(TuneResult result, string group)
     {
         var best = result.Best.GetValueOrDefault(group);
         var name = AutoTuner.GroupName(group);
         if (result.Cancelled) return new("info", "Подбор остановлен.");
+        if (group == TuneGroups.Voice)
+            return best?.State switch
+            {
+                TuneStepState.Passed => new("success", $"Включил {Library.Voice(best.TechniqueId).Name}: голосовые серверы Discord отвечают. Перезайдите в голосовой канал."),
+                TuneStepState.Partial => new("warning", $"Включил {Library.Voice(best.TechniqueId).Name}: отвечают не все голосовые серверы ({best.Passed} из {best.Checks}). Перезайдите в голосовой канал и проверьте."),
+                _ => new("error", "Голосовые серверы Discord не отвечают ни с одним альтом. Возможно, провайдер закрыл их по адресу — тогда поможет только VPN.")
+            };
         return best?.State switch
         {
-            TuneStepState.Passed => new("success", $"Подобрал новый способ: {name} открывается. Обновите страницу."),
+            TuneStepState.Passed => new("success", $"Подобрал {Library.ForGroup(group, best.TechniqueId).Name}: {name} открывается. Обновите страницу."),
             TuneStepState.Partial => new("warning", $"{name} открывается частично ({best.Passed} из {best.Checks}). Это лучший вариант на вашей сети."),
             _ => new("error", $"{name} не удалось открыть ни одним способом. Откройте «Диагностику».")
         };
@@ -424,6 +424,36 @@ public sealed class RaffertyCore : IAsyncDisposable
     {
         var index = list.ToList().FindIndex(t => t.Id == currentId);
         return list[(index + 1) % list.Count];
+    }
+
+    /// <summary>
+    /// The arrows on the home page: switches one group to the previous or next alt and checks the
+    /// sites right away. Works in manual and automatic mode; the watchdog may still replace an alt
+    /// that keeps failing in automatic mode.
+    /// </summary>
+    public async Task StepTechniqueAsync(string group, int delta)
+    {
+        if (_activity is not null) throw new InvalidOperationException("Rafferty уже занят: дождитесь окончания.");
+        if (!TuneGroups.All.Contains(group)) throw new ArgumentException($"Неизвестная группа: {group}");
+        bool running;
+        await _operation.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var list = Library.Candidates(group);
+            var index = list.ToList().FindIndex(t => t.Id == AutoTuner.TechniqueOf(Recipe(), group));
+            var next = list[((index + Math.Sign(delta)) % list.Count + list.Count) % list.Count];
+            var recipe = AutoTuner.With(Recipe(), group, next.Id);
+            running = Engine.Status.State == EngineState.Running;
+            await RememberRecipeAsync(recipe).ConfigureAwait(false);
+            Log.Info($"{AutoTuner.GroupName(group)}: включён {next.Name}.");
+            if (running) await StartCoreAsync(recipe).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operation.Release();
+            Publish();
+        }
+        if (running) _ = CheckAfterStartAsync(autoRepair: false);
     }
 
     /// <summary>Starts every technique once to prove the engine accepts it. Professional settings use this after updates.</summary>
@@ -513,7 +543,7 @@ public sealed class RaffertyCore : IAsyncDisposable
             text.AppendLine($"Результаты подбора ({memory.TunedAt:yyyy-MM-dd HH:mm}):");
             foreach (var (group, verdicts) in memory.Verdicts)
                 foreach (var (id, verdict) in verdicts.OrderByDescending(v => v.Value.Ratio))
-                    text.AppendLine($"  {AutoTuner.GroupName(group)} · {Library.TlsTechniques.FirstOrDefault(t => t.Id == id)?.Name ?? id}: {verdict.Passed}/{verdict.Total}{(verdict.Problem is null ? "" : $" — {verdict.Problem}")}");
+                    text.AppendLine($"  {AutoTuner.GroupName(group)} · {Library.Candidates(group).FirstOrDefault(t => t.Id == id)?.Name ?? id}: {verdict.Passed}/{verdict.Total}{(verdict.Problem is null ? "" : $" — {verdict.Problem}")}");
         }
         text.AppendLine();
         text.AppendLine("Журнал:");
@@ -531,6 +561,12 @@ public sealed class RaffertyCore : IAsyncDisposable
     /// <summary>Starts the engine with a recipe, remembering it for this network (or as the manual choice). Assumes the gate is held.</summary>
     private async Task ApplyRecipeAsync(Recipe recipe)
     {
+        await RememberRecipeAsync(recipe).ConfigureAwait(false);
+        await StartCoreAsync(recipe).ConfigureAwait(false);
+    }
+
+    private async Task RememberRecipeAsync(Recipe recipe)
+    {
         if (_settings.ManualRecipe is not null)
         {
             _settings = _settings with { ManualRecipe = recipe };
@@ -541,7 +577,6 @@ public sealed class RaffertyCore : IAsyncDisposable
             _state.Networks[_networkId] = (Memory() ?? new NetworkMemory()) with { Recipe = recipe };
             await _stateStore.SaveAsync(_state).ConfigureAwait(false);
         }
-        await StartCoreAsync(recipe).ConfigureAwait(false);
     }
 
     private async Task StartCoreAsync(Recipe recipe)
@@ -623,6 +658,9 @@ public sealed class RaffertyCore : IAsyncDisposable
         var broken = new List<string>();
         foreach (var group in TuneGroups.All)
         {
+            // Voice servers can be closed by address, which no alt fixes. Re-tune voice only on a
+            // network where some alt has reached them before, so the engine is not restarted for nothing.
+            if (group == TuneGroups.Voice && Memory()?.For(group)?.Values.Any(v => v.Passed > 0) != true) continue;
             var health = reports.FirstOrDefault(r => r.Id == ProbeTargets.ForGroup(group).Id)?.Health;
             _failStreak[group] = health is ServiceHealth.Blocked or ServiceHealth.Partial ? _failStreak.GetValueOrDefault(group) + 1 : 0;
             if (_failStreak[group] >= threshold) broken.Add(group);

@@ -107,6 +107,10 @@ internal sealed class Bridge
             case "addToList": return await _core.AddToListAsync(Str("id"), Str("value"));
             case "removeFromList": return await _core.RemoveFromListAsync(Str("id"), Str("value"));
             case "repair": return await _core.RepairAsync(Str("issue"), OptionalStr("value"));
+            case "stepTechnique":
+                var delta = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("delta", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetInt32() : 1;
+                await _core.StepTechniqueAsync(Str("group"), delta);
+                return null;
             case "selfTest": return await _core.SelfTestAsync();
             case "saveReport":
                 var report = await _core.SaveReportAsync();
@@ -117,7 +121,7 @@ internal sealed class Bridge
             case "getAbout":
                 return new
                 {
-                    version = typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "2.0.1",
+                    version = typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "2.0.2",
                     dataFolder = _core.Paths.Root,
                     techniques = _core.Library.TlsTechniques.Count + _core.Library.QuicTechniques.Count + _core.Library.VoiceTechniques.Count + _core.Library.GameUdpTechniques.Count,
                 };
