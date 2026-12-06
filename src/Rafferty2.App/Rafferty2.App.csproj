@@ -5,7 +5,7 @@
     <AssemblyName>Rafferty</AssemblyName>
     <ApplicationManifest Condition="'$(DevNoElevation)' != 'true'">app.manifest</ApplicationManifest>
     <ApplicationManifest Condition="'$(DevNoElevation)' == 'true'">app.dev.manifest</ApplicationManifest>
-    <ApplicationIcon>..\..\..\assets\app-icon.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\assets\app-icon.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UiDir>$(MSBuildThisFileDirectory)..\..\ui\</UiDir>
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>

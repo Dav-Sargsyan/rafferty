@@ -1,2 +1,0 @@
-# User-maintained exclusions. One domain per line.
-

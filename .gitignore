@@ -1,13 +1,15 @@
 .vs/
-bin/
-obj/
-artifacts/
-.cache/
 .idea/
 .vscode/
+bin/
+obj/
 *.log
+publish/
 
-# Local publish outputs
-/Rafferty-*/
-/publish-*/
+ui/node_modules/
+ui/dist/
+ui/.vite/
+ui/*.tsbuildinfo
 
+# The engine and its data live in runtime/bin; the rule above ignores every bin/ folder.
+!runtime/bin/

@@ -1,69 +1,50 @@
 # Rafferty
 
-Rafferty 1.5.0 is a self-contained native Windows application for applying and testing DPI-desynchronization profiles. The native WPF/.NET UI can run either the bundled Classic `winws` engine or the Next-gen `winws2`/Lua engine and verifies that WinDivert is active before reporting protection.
+Rafferty возвращает доступ к YouTube, Discord и другим сайтам, которые провайдер замедляет или блокирует. Программа для Windows.
+Работает прямо на вашем компьютере, без VPN и чужих серверов: трафик никуда не уходит, скорость не падает.
 
-## Current capabilities
+## Как пользоваться
 
-- 22 Classic profiles plus 6 prepared Next-gen profiles;
-- automatic, Classic-only and Next-gen-only engine selection with cached fallback;
-- complete ordered multi-rule chains, including every `--new` section;
-- bundled WinDivert runtime, payloads, host lists and IP sets;
-- SHA-256 verification and automatic restoration of embedded runtime files;
-- YouTube frontend/CDN/HTTP3 and Discord API/CDN/Gateway/STUN diagnostics;
-- automatic strategy selection, exact manual ALT selection and latency testing;
-- A/B testing with the engine disabled and enabled;
-- sanitized JSON diagnostic export and rotating local logs;
-- Russian and English UI, tray integration and startup settings;
-- self-contained single-file `Rafferty.exe` publication.
-- cached Auto Mode with early exit and selected-service quick checks;
-- GitHub Releases API updates with exact asset discovery and SHA-256 verification;
-- interactive IPSet/game filtering and direct Dashboard engine/Classic strategy selection.
+Запустите `Rafferty.exe`. Это один файл, устанавливать ничего не нужно.
+Программа попросит права администратора: без них она не может работать с сетевым трафиком.
 
-The shipped desktop application is the WPF project under `Rafferty.UI`; the network and strategy logic lives in `Rafferty.Core` and shared contracts in `Rafferty.Shared`.
+1. Нажмите большую кнопку. При первом запуске Rafferty сам подберёт настройки под вашу сеть, это около минуты.
+2. Если что-то перестало открываться, нажмите «Что-то не работает?» и выберите, что именно сломалось. Rafferty найдёт решение.
+3. «Диагностика» находит то, что мешает на самом компьютере: другую программу обхода, прокси, подмену DNS. Всё исправляется одной кнопкой.
 
-## Build
+В новой сети Rafferty вспоминает, что работало раньше, и при необходимости заново подбирает настройки.
 
-Requirements:
+## Как устроено
 
-- Windows 10 or Windows 11 x64;
-- .NET 10 SDK;
-- PowerShell 7 or Windows PowerShell 5.1.
+У Rafferty своя библиотека приёмов для разных видов трафика: YouTube, сайты и Discord, QUIC, голос, игры.
+Приёмы подбираются для каждого сервиса отдельно и параллельно. Каждый проверяется настоящей загрузкой данных.
+Так ловятся провайдеры, которые пускают соединение, а потом обрывают его после первых килобайт.
 
-Build and test:
+| Папка | Что внутри |
+| --- | --- |
+| `src/Rafferty2.Core` | Ядро: приёмы, подбор, проверка сайтов, диагностика, списки, автопроверка |
+| `src/Rafferty2.App` | Лёгкое окно на Win32 + WebView2, трей, мост между страницей и ядром |
+| `src/Rafferty2.Core.Tests` | Тесты, в том числе сверка каждого приёма с Lua-кодом движка |
+| `ui` | Интерфейс на React + TypeScript + Vite. `npm run dev` открывает его в браузере с имитацией ядра |
+| `strategies/techniques.json` | Библиотека приёмов |
+| `runtime` | Движок, его скрипты, образцы пакетов и встроенные списки сайтов |
 
-```powershell
-dotnet build Rafferty.sln -c Release -p:Platform=x64
-dotnet test Rafferty.Core.Tests\Rafferty.Core.Tests.csproj -c Release -p:Platform=x64 --no-build
-```
+## Сборка
 
-Publish one self-contained executable:
+Нужны .NET SDK 10 и Node.js 22+.
 
 ```powershell
-dotnet publish Rafferty.UI\Rafferty.UI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o Rafferty-1.5.0
+dotnet test Rafferty2.sln -p:Platform=x64
+dotnet publish src/Rafferty2.App -c Release -r win-x64 -p:Platform=x64 -o publish
 ```
 
-Runtime network interception requires administrator rights. Do not disable antivirus or firewall protection globally.
+Для отладки без запроса UAC добавьте `-p:DevNoElevation=true`. Движок в такой сборке не запустится, остальное работает.
 
-## Verification commands
+## Лицензии
 
-The application supports non-interactive validation switches:
+Код программы написан с нуля. У сторонних компонентов свои лицензии: MIT у сетевого движка и файлов данных, LGPLv3 или GPLv2 на выбор у WinDivert.
+Тексты лицензий лежат в `runtime/licenses` и копируются в папку данных программы. В приложении они открываются из «Настройки» → «О программе».
 
-```powershell
-Rafferty.exe --smoke-test
-Rafferty.exe --latency-test
-Rafferty.exe --validate-strategies strategy-validation.json
-Rafferty.exe --export-command-lines command-lines.json
-Rafferty.exe --export-diagnostics diagnostics.json
-Rafferty.exe --parity-test parity.txt
-Rafferty.exe --manual-strategy general--alt7 manual-alt7.json
-Rafferty.exe --auto-optimize auto-optimize.json
-```
+## Rafferty 1.x
 
-See [PARITY_AUDIT.md](PARITY_AUDIT.md) for the reference comparison and the limits of local validation.
-See [AUTO_MODE_BEHAVIOR.md](AUTO_MODE_BEHAVIOR.md) for the exact cached-strategy and forced-optimization behavior.
-
-## Reference and licensing
-
-Classic strategy definitions and runtime assets are synchronized from the pinned `Flowseal/zapret-discord-youtube` revision. Next-gen binaries and Lua files come from the official `bol-van/zapret2` v1.0.5.2 release. Checksums and notices are retained under `engine`, `engine-nextgen`, and `licenses`, and summarized in [THIRD_PARTY.md](THIRD_PARTY.md).
-
-The bundled third-party files keep their respective upstream licenses. No separate open-source license is granted for the original Rafferty source unless a license file is added later.
+Код старой версии 1.x лежит в ветке `v1`. Готовые сборки 1.x — в релизах GitHub.
