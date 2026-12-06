@@ -313,6 +313,78 @@ public sealed class StrategyTests
         Assert.Equal(ServiceReachability.Working, ConnectivityTester.Summarize(results).YouTube);
     }
 
+    [Fact]
+    public void Discord_CoreApiAndGatewayKeepServiceWorkingWhenCdnIsInconclusive()
+    {
+        DiagnosticResult[] results =
+        [
+            new("discord-api", "Discord API", DiagnosticState.Success, "ok", ServiceValidated: true),
+            new("discord-gateway", "Discord Gateway", DiagnosticState.Success, "HELLO", ServiceValidated: true),
+            new("discord-cdn", "Discord CDN", DiagnosticState.Error, "timed out",
+                Connectivity: ConnectivityState.Failed),
+            new("discord-stun", "Discord Voice", DiagnosticState.Error, "timed out", Connectivity: ConnectivityState.Failed)
+        ];
+
+        var targets = ServiceTargetCatalog.SummarizeTargets(results,
+            [ServiceTargetCatalog.Discord, ServiceTargetCatalog.Voice]);
+        var snapshot = ConnectivityTester.Summarize(results);
+        var score = StrategyScorer.Calculate("discord-core", results, TimeSpan.Zero, [ServiceTargetCatalog.Discord]);
+
+        Assert.Equal(ServiceReachability.Working, targets[ServiceTargetCatalog.Discord]);
+        Assert.Equal(ServiceReachability.Unavailable, targets[ServiceTargetCatalog.Voice]);
+        Assert.Equal(ServiceReachability.Working, snapshot.Discord);
+        Assert.Equal(ServiceReachability.Unavailable, snapshot.DiscordVoice);
+        Assert.Equal(ServiceReachability.Working, score.TargetResults![ServiceTargetCatalog.Discord]);
+    }
+
+    [Fact]
+    public void Discord_CoreFailureIsNotHiddenByReachableCdn()
+    {
+        DiagnosticResult[] results =
+        [
+            new("discord-api", "Discord API", DiagnosticState.Error, "failed", Connectivity: ConnectivityState.Failed),
+            new("discord-gateway", "Discord Gateway", DiagnosticState.Error, "failed", Connectivity: ConnectivityState.Failed),
+            new("discord-cdn", "Discord CDN", DiagnosticState.Warning, "HTTP 404.",
+                Connectivity: ConnectivityState.Inconclusive, HttpStatus: 404, TransportReachable: true)
+        ];
+
+        var summary = ServiceTargetCatalog.SummarizeTargets(results, [ServiceTargetCatalog.Discord]);
+
+        Assert.Equal(ServiceReachability.Unavailable, summary[ServiceTargetCatalog.Discord]);
+    }
+
+    [Fact]
+    public void Discord_ApiWithoutGatewayIsPartial()
+    {
+        DiagnosticResult[] results =
+        [
+            new("discord-api", "Discord API", DiagnosticState.Success, "ok", ServiceValidated: true),
+            new("discord-gateway", "Discord Gateway", DiagnosticState.Error, "timed out", Connectivity: ConnectivityState.Failed)
+        ];
+
+        var summary = ServiceTargetCatalog.SummarizeTargets(results, [ServiceTargetCatalog.Discord]);
+
+        Assert.Equal(ServiceReachability.Partial, summary[ServiceTargetCatalog.Discord]);
+    }
+
+    [Theory]
+    [InlineData(403)]
+    [InlineData(404)]
+    public void Discord_CdnPolicyTreatsAuthorizationAndMissingRootAsInconclusive(int statusCode)
+    {
+        var cdn = ServiceTargetCatalog.Get(ServiceTargetCatalog.Discord).TestEndpoints
+            .Single(endpoint => endpoint.Id == "discord-cdn");
+        var raw = new DiagnosticResult("discord-cdn", "Discord CDN", DiagnosticState.Warning, $"HTTP {statusCode}.",
+            Connectivity: ConnectivityState.ServerRejected, Classification: BlockClassification.ServerRejected,
+            HttpStatus: statusCode, TransportReachable: true);
+
+        var normalized = ConnectivityTester.ApplyEndpointPolicy(cdn, raw);
+
+        Assert.Equal(ConnectivityState.Inconclusive, normalized.Connectivity);
+        Assert.Equal(BlockClassification.Unknown, normalized.Classification);
+        Assert.False(normalized.ServiceValidated);
+    }
+
     [Theory]
     [InlineData(200, DiagnosticState.Success, ConnectivityState.Working, true)]
     [InlineData(403, DiagnosticState.Warning, ConnectivityState.ServerRejected, false)]

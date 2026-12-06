@@ -570,8 +570,11 @@ internal sealed class RaffertyController : IAsyncDisposable
 
     private static bool CriticalChecksPassed(IReadOnlyList<DiagnosticResult> results)
     {
-        var required = new[] { "youtube", "googlevideo", "discord-api", "discord-cdn", "discord-gateway", "discord-stun" };
-        return required.All(id => results.Any(result => result.Id == id && result.State == DiagnosticState.Success));
+        var states = ServiceTargetCatalog.SummarizeTargets(results,
+            [ServiceTargetCatalog.YouTube, ServiceTargetCatalog.Discord, ServiceTargetCatalog.Voice]);
+        return states[ServiceTargetCatalog.YouTube] == ServiceReachability.Working
+            && states[ServiceTargetCatalog.Discord] == ServiceReachability.Working
+            && states[ServiceTargetCatalog.Voice] == ServiceReachability.Working;
     }
 
     private static bool SelectedServicesWorking(IReadOnlyList<DiagnosticResult> results, bool checkYouTube, bool checkDiscord, bool checkVoice)

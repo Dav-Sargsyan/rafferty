@@ -112,8 +112,8 @@ public sealed class ConnectivityTester : IDisposable
             // QUIC is reported separately because HTTP/3 can be unavailable while
             // ordinary YouTube playback over HTTPS is fully functional.
             State("youtube", "googlevideo"),
-            State("discord-api", "discord-cdn", "discord-gateway"),
-            State("discord-stun"),
+            serviceResults[ServiceTargetCatalog.Discord],
+            serviceResults[ServiceTargetCatalog.Voice],
             DateTimeOffset.Now,
             serviceResults);
     }
@@ -168,7 +168,8 @@ public sealed class ConnectivityTester : IDisposable
         IReadOnlyCollection<int>? expectedStatusCodes = null,
         string? expectedContentType = null,
         string? expectedRedirectHost = null,
-        string? optionalBodyMarker = null)
+        string? optionalBodyMarker = null,
+        IReadOnlyDictionary<string, string>? expectedHeaders = null)
     {
         var timer = Stopwatch.StartNew();
         try
@@ -182,13 +183,17 @@ public sealed class ConnectivityTester : IDisposable
                 || string.Equals(contentType, expectedContentType, StringComparison.OrdinalIgnoreCase);
             var redirectMatches = string.IsNullOrWhiteSpace(expectedRedirectHost)
                 || string.Equals(response.RequestMessage?.RequestUri?.Host, expectedRedirectHost, StringComparison.OrdinalIgnoreCase);
+            var headersMatch = expectedHeaders is null || expectedHeaders.All(expectedHeader =>
+                (response.Headers.TryGetValues(expectedHeader.Key, out var responseValues)
+                    || response.Content.Headers.TryGetValues(expectedHeader.Key, out responseValues))
+                && responseValues.Any(value => string.Equals(value, expectedHeader.Value, StringComparison.OrdinalIgnoreCase)));
             var bodyMatches = true;
             if (evaluation.ServiceValidated && !string.IsNullOrWhiteSpace(optionalBodyMarker))
             {
                 var body = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
                 bodyMatches = body.Contains(optionalBodyMarker, StringComparison.OrdinalIgnoreCase);
             }
-            var validated = evaluation.ServiceValidated && contentMatches && redirectMatches && bodyMatches;
+            var validated = evaluation.ServiceValidated && contentMatches && redirectMatches && headersMatch && bodyMatches;
             var detail = $"HTTP {(int)response.StatusCode}.";
             if (!evaluation.ServiceValidated)
                 detail += evaluation.Connectivity == ConnectivityState.ServerRejected
@@ -210,13 +215,17 @@ public sealed class ConnectivityTester : IDisposable
         }
     }
 
-    private Task<DiagnosticResult> TestEndpointAsync(ServiceTestEndpoint endpoint, CancellationToken token)
+    private async Task<DiagnosticResult> TestEndpointAsync(ServiceTestEndpoint endpoint, CancellationToken token)
     {
         var uri = new Uri(endpoint.Url);
-        return string.Equals(uri.Scheme, "tcp", StringComparison.OrdinalIgnoreCase)
-            ? TestTcpAsync(uri.Host, uri.Port, endpoint.Id, endpoint.DisplayName, token)
-            : TestHttpAsync(endpoint.Url, endpoint.Id, endpoint.DisplayName, token,
-                endpoint.ExpectedStatusCodes, endpoint.ExpectedContentType, endpoint.ExpectedRedirectHost, endpoint.OptionalBodyMarker);
+        if (string.Equals(uri.Scheme, "tcp", StringComparison.OrdinalIgnoreCase))
+            return await TestTcpAsync(uri.Host, uri.Port, endpoint.Id, endpoint.DisplayName, token).ConfigureAwait(false);
+
+        var result = await TestHttpAsync(endpoint.Url, endpoint.Id, endpoint.DisplayName, token,
+            endpoint.ExpectedStatusCodes, endpoint.ExpectedContentType, endpoint.ExpectedRedirectHost, endpoint.OptionalBodyMarker,
+            endpoint.ExpectedHeaders)
+            .ConfigureAwait(false);
+        return ApplyEndpointPolicy(endpoint, result);
     }
 
     private static async Task<DiagnosticResult> TestStunAsync(CancellationToken token)
@@ -311,6 +320,22 @@ public sealed class ConnectivityTester : IDisposable
         if (statusCode is >= 400 and < 500)
             return (DiagnosticState.Warning, ConnectivityState.ServerRejected, BlockClassification.ServerRejected, false);
         return (DiagnosticState.Error, ConnectivityState.Failed, BlockClassification.Unknown, false);
+    }
+
+    public static DiagnosticResult ApplyEndpointPolicy(ServiceTestEndpoint endpoint, DiagnosticResult result)
+    {
+        if (result.HttpStatus is not { } statusCode
+            || result.ServiceValidated
+            || endpoint.InconclusiveStatusCodes?.Contains(statusCode) != true)
+            return result;
+
+        return result with
+        {
+            State = DiagnosticState.Warning,
+            Connectivity = ConnectivityState.Inconclusive,
+            Classification = BlockClassification.Unknown,
+            Detail = $"{result.Detail} This endpoint treats HTTP {statusCode} as an inconclusive response."
+        };
     }
 
     private static bool IsTlsFailure(Exception exception) => DescribeException(exception).Contains("SSL", StringComparison.OrdinalIgnoreCase)

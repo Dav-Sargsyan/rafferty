@@ -10,7 +10,10 @@ public sealed record ServiceTestEndpoint(
     IReadOnlyList<int>? ExpectedStatusCodes = null,
     string? ExpectedContentType = null,
     string? ExpectedRedirectHost = null,
-    string? OptionalBodyMarker = null);
+    string? OptionalBodyMarker = null,
+    IReadOnlyDictionary<string, string>? ExpectedHeaders = null,
+    string? ExpectedProtocolBehavior = null,
+    IReadOnlyList<int>? InconclusiveStatusCodes = null);
 
 public sealed record ServiceTarget(
     string Id,
@@ -48,8 +51,11 @@ public static class ServiceTargetCatalog
             ["discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media", "discordcdn.com"],
             [], ["tcp", "udp", "websocket"],
             [
-                new("discord-api", "Discord API", "https://discord.com/api/v10/gateway", "api"),
-                new("discord-cdn", "Discord CDN", "https://cdn.discordapp.com", "media")
+                new("discord-api", "Discord API", "https://discord.com/api/v10/gateway", "api",
+                    ExpectedStatusCodes: [200], ExpectedProtocolBehavior: "Gateway descriptor is returned by the Discord API."),
+                new("discord-cdn", "Discord CDN", "https://cdn.discordapp.com", "media",
+                    ExpectedStatusCodes: [200], ExpectedProtocolBehavior: "CDN transport is reachable; root-path authorization is not required.",
+                    InconclusiveStatusCodes: [403, 404])
             ], ["api", "gateway", "media"], [80, 443, 2053, 2083, 2087, 2096, 8443], ["tls-split"], ["lua-tls"]),
         new(Voice, "Discord Voice", [], [], ["udp", "stun"], [], ["voice", "stun"], [19294, 50000], ["discord-udp"], ["lua-discord-udp"]),
         new(ChatGpt, "ChatGPT",
@@ -117,7 +123,7 @@ public static class ServiceTargetCatalog
         var summary = new Dictionary<string, ServiceReachability>(StringComparer.OrdinalIgnoreCase);
         foreach (var id in targetIds.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            summary[id] = Summarize(results, ResultIds(id));
+            summary[id] = Summarize(id, results, ResultIds(id));
         }
         return summary;
     }
@@ -130,20 +136,48 @@ public static class ServiceTargetCatalog
         return Get(targetId).TestEndpoints.Select(endpoint => endpoint.Id).ToArray();
     }
 
-    private static ServiceReachability Summarize(IReadOnlyList<DiagnosticResult> results, IEnumerable<string> endpointIds)
+    private static ServiceReachability Summarize(
+        string targetId,
+        IReadOnlyList<DiagnosticResult> results,
+        IEnumerable<string> endpointIds)
     {
         var ids = endpointIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selected = results.Where(result => ids.Contains(result.Id)).ToArray();
         if (selected.Length == 0) return ServiceReachability.NotTested;
+
+        if (string.Equals(targetId, Discord, StringComparison.OrdinalIgnoreCase))
+            return SummarizeDiscord(selected);
+
         // Older imported diagnostics have no explicit validation metadata. Their
         // Success state remains compatible, while live checks must opt in.
-        var validated = selected.Where(result => result.ServiceValidated ||
-            (result.Connectivity == ConnectivityState.NotTested && result.State == DiagnosticState.Success)).ToArray();
+        var validated = selected.Where(IsValidated).ToArray();
         if (validated.Length == selected.Length) return ServiceReachability.Working;
         if (validated.Length > 0 || selected.Any(result => result.TransportReachable || result.Connectivity == ConnectivityState.TransportOnly))
             return ServiceReachability.Degraded;
         return ServiceReachability.Unavailable;
     }
+
+    private static ServiceReachability SummarizeDiscord(IReadOnlyList<DiagnosticResult> results)
+    {
+        var api = results.FirstOrDefault(result => string.Equals(result.Id, "discord-api", StringComparison.OrdinalIgnoreCase));
+        var gateway = results.FirstOrDefault(result => string.Equals(result.Id, "discord-gateway", StringComparison.OrdinalIgnoreCase));
+
+        // A Gateway HELLO proves the realtime protocol works. Together with the
+        // API descriptor it is the high-confidence signal for Discord itself.
+        // CDN is auxiliary and Voice is intentionally a separate service target.
+        if (api is not null && gateway is not null && IsValidated(api) && IsValidated(gateway))
+            return ServiceReachability.Working;
+        if ((api is not null && IsValidated(api)) || (gateway is not null && IsValidated(gateway)))
+            return ServiceReachability.Partial;
+
+        var core = new[] { api, gateway }.Where(result => result is not null).Cast<DiagnosticResult>();
+        if (core.Any(result => result.Connectivity is ConnectivityState.Inconclusive or ConnectivityState.TransportOnly))
+            return ServiceReachability.Inconclusive;
+        return ServiceReachability.Failed;
+    }
+
+    private static bool IsValidated(DiagnosticResult result) => result.ServiceValidated ||
+        (result.Connectivity == ConnectivityState.NotTested && result.State == DiagnosticState.Success);
 }
 
 public static class ServiceListManager

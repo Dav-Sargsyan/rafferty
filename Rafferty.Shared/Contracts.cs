@@ -73,8 +73,13 @@ public enum ServiceReachability
 {
     NotTested,
     Working,
-    Degraded,
-    Unavailable
+    Partial,
+    Inconclusive,
+    Failed,
+    // Persisted diagnostics from versions before 1.5.1 used these names.
+    // Keep their numeric values so old settings and result files remain readable.
+    Degraded = Partial,
+    Unavailable = Failed
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<DiagnosticState>))]
