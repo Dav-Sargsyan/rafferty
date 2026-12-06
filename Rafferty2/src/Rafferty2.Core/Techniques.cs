@@ -1,0 +1,144 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Rafferty2.Core;
+
+/// <summary>A way of disguising one kind of traffic. Actions are Lua desync calls without the "--lua-desync=" prefix.</summary>
+public sealed record Technique
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public string About { get; init; } = "";
+
+    /// <summary>Tuning groups this technique is offered to; empty means every group.</summary>
+    public IReadOnlyList<string> Groups { get; init; } = [];
+
+    /// <summary>Extra engine options the technique needs, such as inline blobs.</summary>
+    public IReadOnlyList<string> Globals { get; init; } = [];
+
+    /// <summary>Calls applied to the connection before any payload (for example syndata).</summary>
+    public IReadOnlyList<string> Pre { get; init; } = [];
+
+    /// <summary>Calls for the TLS ClientHello.</summary>
+    public IReadOnlyList<string> Tls { get; init; } = [];
+
+    /// <summary>"same" to reuse <see cref="Tls"/> for plain HTTP; null for the default HTTP treatment.</summary>
+    public string? Http { get; init; }
+
+    /// <summary>Calls for UDP techniques (QUIC, voice, games).</summary>
+    public IReadOnlyList<string> Actions { get; init; } = [];
+
+    /// <summary>Voice: apply <see cref="Actions"/> to IP discovery and <see cref="StunActions"/> to STUN separately.</summary>
+    public bool Split { get; init; }
+    public IReadOnlyList<string> StunActions { get; init; } = [];
+
+    /// <summary>Voice: protocols matched on the voice ports.</summary>
+    public string? L7 { get; init; }
+
+    /// <summary>Games: how many first packets to touch, as an --out-range value.</summary>
+    public string? Range { get; init; }
+
+    public bool OfferedTo(string group) => Groups.Count == 0 || Groups.Contains(group, StringComparer.Ordinal);
+
+    public IEnumerable<string> AllCalls() => Pre.Concat(Tls).Concat(Actions).Concat(StunActions);
+}
+
+/// <summary>Which technique handles each kind of traffic.</summary>
+public sealed record Recipe(string Youtube, string Sites, string Quic, string Voice, string GameUdp)
+{
+    public string Describe(TechniqueLibrary library) =>
+        $"YouTube: {library.Tls(Youtube).Name}; сайты: {library.Tls(Sites).Name}; голос: {library.Voice(Voice).Name}";
+}
+
+public static class TuneGroups
+{
+    public const string Youtube = "youtube";
+    public const string Sites = "sites";
+    public static readonly IReadOnlyList<string> All = [Youtube, Sites];
+}
+
+public sealed record TechniqueLibrary
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    public int Schema { get; init; }
+    [JsonPropertyName("tls")] public IReadOnlyList<Technique> TlsTechniques { get; init; } = [];
+    [JsonPropertyName("quic")] public IReadOnlyList<Technique> QuicTechniques { get; init; } = [];
+    [JsonPropertyName("voice")] public IReadOnlyList<Technique> VoiceTechniques { get; init; } = [];
+    [JsonPropertyName("gameUdp")] public IReadOnlyList<Technique> GameUdpTechniques { get; init; } = [];
+
+    public Recipe Default => new(
+        Candidates(TuneGroups.Youtube)[0].Id,
+        Candidates(TuneGroups.Sites)[0].Id,
+        QuicTechniques[0].Id,
+        VoiceTechniques[0].Id,
+        GameUdpTechniques[0].Id);
+
+    public Technique Tls(string id) => Find(TlsTechniques, id, "приём");
+    public Technique Quic(string id) => Find(QuicTechniques, id, "приём QUIC");
+    public Technique Voice(string id) => Find(VoiceTechniques, id, "приём для голоса");
+    public Technique GameUdp(string id) => Find(GameUdpTechniques, id, "приём для игр");
+
+    public IReadOnlyList<Technique> Candidates(string group) => TlsTechniques.Where(t => t.OfferedTo(group)).ToArray();
+
+    /// <summary>Replaces unknown ids (for example after an update removed a technique) with defaults.</summary>
+    public Recipe Repair(Recipe? recipe)
+    {
+        var fallback = Default;
+        if (recipe is null) return fallback;
+        return new(
+            Known(TlsTechniques, recipe.Youtube) && Tls(recipe.Youtube).OfferedTo(TuneGroups.Youtube) ? recipe.Youtube : fallback.Youtube,
+            Known(TlsTechniques, recipe.Sites) && Tls(recipe.Sites).OfferedTo(TuneGroups.Sites) ? recipe.Sites : fallback.Sites,
+            Known(QuicTechniques, recipe.Quic) ? recipe.Quic : fallback.Quic,
+            Known(VoiceTechniques, recipe.Voice) ? recipe.Voice : fallback.Voice,
+            Known(GameUdpTechniques, recipe.GameUdp) ? recipe.GameUdp : fallback.GameUdp);
+    }
+
+    public static TechniqueLibrary LoadEmbedded()
+    {
+        using var stream = typeof(TechniqueLibrary).Assembly.GetManifestResourceStream("techniques.json")
+            ?? throw new InvalidOperationException("Встроенная библиотека приёмов отсутствует.");
+        return Parse(stream);
+    }
+
+    public static TechniqueLibrary Parse(Stream stream)
+    {
+        var library = JsonSerializer.Deserialize<TechniqueLibrary>(stream, Json) ?? throw new InvalidDataException("Библиотека приёмов пуста.");
+        library.Validate();
+        return library;
+    }
+
+    private void Validate()
+    {
+        if (Schema != 2) throw new InvalidDataException($"Неподдерживаемая версия библиотеки приёмов: {Schema}.");
+        if (QuicTechniques.Count == 0 || VoiceTechniques.Count == 0 || GameUdpTechniques.Count == 0)
+            throw new InvalidDataException("В библиотеке нет приёмов для QUIC, голоса или игр.");
+        foreach (var group in TuneGroups.All)
+            if (Candidates(group).Count == 0) throw new InvalidDataException($"Нет приёмов для группы {group}.");
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var technique in TlsTechniques.Concat(QuicTechniques).Concat(VoiceTechniques).Concat(GameUdpTechniques))
+        {
+            if (!ids.Add(technique.Id)) throw new InvalidDataException($"Повторяющийся id приёма: {technique.Id}.");
+            if (!technique.AllCalls().Any()) throw new InvalidDataException($"У приёма {technique.Id} нет действий.");
+            foreach (var call in technique.AllCalls())
+                if (call.Length == 0 || call.StartsWith('-') || call.Any(c => char.IsWhiteSpace(c) || c == '"'))
+                    throw new InvalidDataException($"{technique.Id}: недопустимое действие «{call}».");
+            foreach (var global in technique.Globals)
+                if (!global.StartsWith("--", StringComparison.Ordinal) || global.Any(c => char.IsWhiteSpace(c) || c == '"'))
+                    throw new InvalidDataException($"{technique.Id}: недопустимый параметр «{global}».");
+            foreach (var group in technique.Groups)
+                if (!TuneGroups.All.Contains(group)) throw new InvalidDataException($"{technique.Id}: неизвестная группа {group}.");
+            if (technique.Http is not null and not "same") throw new InvalidDataException($"{technique.Id}: http может быть только \"same\".");
+        }
+        foreach (var technique in TlsTechniques)
+            if (technique.Tls.Count == 0) throw new InvalidDataException($"{technique.Id}: нет действий для TLS.");
+        foreach (var technique in GameUdpTechniques)
+            if (technique.Range is null) throw new InvalidDataException($"{technique.Id}: не указан диапазон пакетов.");
+    }
+
+    private static bool Known(IEnumerable<Technique> list, string id) => list.Any(t => t.Id == id);
+
+    private static Technique Find(IEnumerable<Technique> list, string id, string kind) =>
+        list.FirstOrDefault(t => t.Id == id) ?? throw new KeyNotFoundException($"Не найден {kind} «{id}».");
+}

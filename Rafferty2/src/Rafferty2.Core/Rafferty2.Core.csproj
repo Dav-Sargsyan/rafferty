@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Rafferty2.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\runtime\**\*" LogicalName="runtime/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\strategies\techniques.json" LogicalName="techniques.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rafferty2.Core.Tests" />
+  </ItemGroup>
+</Project>

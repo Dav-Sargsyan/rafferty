@@ -1,0 +1,113 @@
+using Rafferty2.Core;
+
+namespace Rafferty2.Core.Tests;
+
+public sealed class CommandBuilderTests
+{
+    private static readonly TechniqueLibrary Library = TechniqueLibrary.LoadEmbedded();
+    private static readonly CommandBuilder Builder = new(Library, @"C:\data\lua", @"C:\data\lists");
+
+    private static string[] Profiles(IReadOnlyList<string> args) =>
+        args.Where(a => a.StartsWith("--name=", StringComparison.Ordinal)).Select(a => a["--name=".Length..]).ToArray();
+
+    private static string[] ProfileArgs(IReadOnlyList<string> args, string name)
+    {
+        var start = args.ToList().IndexOf($"--name={name}");
+        Assert.True(start >= 0, $"Нет профиля {name}.");
+        return args.Skip(start + 1).TakeWhile(a => a != "--new").ToArray();
+    }
+
+    [Fact]
+    public void ProfilesFollowAFixedOrder()
+    {
+        var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.All, IpSet = IpSetMode.Loaded, YoutubeWs = YoutubeWsMode.Disorder });
+        Assert.Equal(["YoutubeVideoWindow", "Quic", "Voice", "DiscordMedia", "Youtube", "Sites", "IpQuic", "IpSites", "GameTcp", "GameUdp"], Profiles(args));
+    }
+
+    [Fact]
+    public void MinimalSettingsLeaveOnlyCoreProfiles()
+    {
+        var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.Off, IpSet = IpSetMode.None, YoutubeWs = YoutubeWsMode.Off });
+        Assert.Equal(["Quic", "Voice", "DiscordMedia", "Youtube", "Sites"], Profiles(args));
+        Assert.Equal($"--wf-tcp-out={CommandBuilder.BaseTcpPorts}", args[0]);
+        Assert.Equal($"--wf-udp-out={CommandBuilder.BaseUdpPorts}", args[1]);
+        Assert.DoesNotContain(args, a => a.Contains("wssize", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GlobalsComeBeforeLuaAndTemplates()
+    {
+        var args = Builder.Build(new Recipe("deep-disorder", "zero-overlap", "quic-decoy", "voice-standard", "game-standard"), new AppSettings());
+        var list = args.ToList();
+        // Both techniques need the same inline blob; it is declared once.
+        Assert.Single(args, a => a == "--blob=zero4:0x00000000");
+        Assert.True(list.IndexOf("--blob=zero4:0x00000000") < list.FindIndex(a => a.Contains("rafferty-blobs.lua", StringComparison.Ordinal)));
+        Assert.Equal(@"--lua-init=@C:\data\lua\rafferty-blobs.lua", args[list.FindIndex(a => a.StartsWith("--lua-init", StringComparison.Ordinal) && !a.Contains("wssize", StringComparison.Ordinal))]);
+        Assert.True(list.IndexOf("--template=i") < list.IndexOf("--template=h"));
+    }
+
+    [Fact]
+    public void YoutubeCallsUseZeroIpIdAndSitesDoNot()
+    {
+        var recipe = Library.Default with { Youtube = "overlap", Sites = "overlap" };
+        var args = Builder.Build(recipe, new AppSettings());
+        Assert.Contains("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero", ProfileArgs(args, "Youtube"));
+        Assert.Contains("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google", ProfileArgs(args, "Sites"));
+        Assert.Equal("fake:ip_id=rnd", CommandBuilder.ZeroIpId("fake:ip_id=rnd"));
+    }
+
+    [Fact]
+    public void SitesReuseTlsForHttpOnlyWhenTheTechniqueSaysSo()
+    {
+        var same = ProfileArgs(Builder.Build(Library.Default with { Sites = "overlap" }, new AppSettings()), "Sites");
+        Assert.Contains("--payload=tls_client_hello,http_req", same);
+
+        var separate = ProfileArgs(Builder.Build(Library.Default with { Sites = "decoy-badseq" }, new AppSettings()), "Sites");
+        Assert.Contains("--payload=tls_client_hello", separate);
+        Assert.Contains("--payload=http_req", separate);
+    }
+
+    [Fact]
+    public void PreCallsComeBeforeThePayloadFilter()
+    {
+        var sites = ProfileArgs(Builder.Build(Library.Default with { Sites = "syn-disorder" }, new AppSettings()), "Sites").ToList();
+        Assert.True(sites.IndexOf("--lua-desync=syndata") < sites.IndexOf("--payload=tls_client_hello,http_req"));
+    }
+
+    [Fact]
+    public void SplitVoiceTechniqueTreatsDiscoveryAndStunSeparately()
+    {
+        var voice = ProfileArgs(Builder.Build(Library.Default with { Voice = "voice-stun" }, new AppSettings()), "Voice");
+        Assert.Contains("--payload=discord_ip_discovery", voice);
+        Assert.Contains("--payload=stun", voice);
+        var wide = ProfileArgs(Builder.Build(Library.Default with { Voice = "voice-wide" }, new AppSettings()), "Voice");
+        Assert.Contains("--filter-l7=discord,stun,unknown", wide);
+    }
+
+    [Fact]
+    public void GameProfilesUseBundledRangesWithoutIpSet()
+    {
+        var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.Udp, GameUdpPorts = "27000-27100", IpSet = IpSetMode.None });
+        Assert.DoesNotContain("--name=GameTcp", args);
+        var game = ProfileArgs(args, "GameUdp");
+        Assert.Contains("--filter-udp=27000-27100", game);
+        Assert.Contains(@"--ipset=C:\data\lists\ip-ranges.txt", game);
+        Assert.Contains("--out-range=-n2", game);
+        Assert.Equal($"--wf-udp-out={CommandBuilder.BaseUdpPorts},27000-27100", args[1]);
+    }
+
+    [Fact]
+    public void PortListsAreNormalized()
+    {
+        Assert.Equal("80,443,1000-2000", PortRanges.Normalize(" 80, 0443 ,1000-2000"));
+        Assert.Null(PortRanges.Normalize("70000"));
+        Assert.Null(PortRanges.Normalize("2000-1000"));
+        Assert.Null(PortRanges.Normalize("abc"));
+    }
+
+    [Fact]
+    public void FormatQuotesArgumentsWithSpaces()
+    {
+        Assert.Equal("\"C:\\Program Files\\x.exe\" --a=1 \"--b=c d\"", CommandBuilder.Format(@"C:\Program Files\x.exe", ["--a=1", "--b=c d"]));
+    }
+}

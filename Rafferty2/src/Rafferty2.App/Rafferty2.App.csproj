@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Rafferty2.App</RootNamespace>
+    <AssemblyName>Rafferty</AssemblyName>
+    <ApplicationManifest Condition="'$(DevNoElevation)' != 'true'">app.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="'$(DevNoElevation)' == 'true'">app.dev.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\..\assets\app-icon.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UiDir>$(MSBuildThisFileDirectory)..\..\ui\</UiDir>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <DefineConstants Condition="'$(DevNoElevation)' == 'true'">$(DefineConstants);DEVBUILD</DefineConstants>
+  </PropertyGroup>
+
+  <!-- One self-contained file: nothing to install. The window is plain Win32, so the
+       framework can be trimmed hard; WebView2's own assembly is kept whole. -->
+  <PropertyGroup>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <EventSourceSupport>false</EventSourceSupport>
+    <DebuggerSupport Condition="'$(Configuration)' == 'Release'">false</DebuggerSupport>
+    <StackTraceSupport>true</StackTraceSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rafferty2.Core\Rafferty2.Core.csproj" />
+  </ItemGroup>
+
+  <!-- The package also references its WPF and WinForms controls; this window uses neither. -->
+  <Target Name="DropWebView2UiFrameworks" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The React UI is built by Vite and embedded into the executable. -->
+  <Target Name="BuildUi" BeforeTargets="PrepareForBuild" Condition="'$(SkipUiBuild)' != 'true' And ('$(Configuration)' == 'Release' Or !Exists('$(UiDir)dist\index.html'))">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(UiDir)" Condition="!Exists('$(UiDir)node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(UiDir)" />
+  </Target>
+  <Target Name="EmbedUi" BeforeTargets="PrepareForBuild" AfterTargets="BuildUi">
+    <ItemGroup>
+      <UiFile Include="$(UiDir)dist\**\*" />
+      <EmbeddedResource Include="@(UiFile)" LogicalName="ui/%(UiFile.RecursiveDir)%(UiFile.Filename)%(UiFile.Extension)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,7 @@
+ui/node_modules/
+ui/dist/
+publish/
+ui/*.tsbuildinfo
+
+# The engine and its data live in runtime/bin; the root rule ignores every bin/ folder.
+!runtime/bin/
