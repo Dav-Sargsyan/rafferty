@@ -49,7 +49,9 @@ public sealed partial class TechniqueTests
                 var sites = Library.Candidates(TuneGroups.Sites);
                 var recipe = new Recipe(youtube[i % youtube.Count].Id, sites[i % sites.Count].Id,
                     Library.QuicTechniques[i % Library.QuicTechniques.Count].Id, Library.VoiceTechniques[i % Library.VoiceTechniques.Count].Id,
-                    Library.GameUdpTechniques[i % Library.GameUdpTechniques.Count].Id);
+                    Library.GameUdpTechniques[i % Library.GameUdpTechniques.Count].Id,
+                    Library.Candidates(TuneGroups.Video)[i % Library.Candidates(TuneGroups.Video).Count].Id, Library.QuicTechniques[i % Library.QuicTechniques.Count].Id,
+                    Library.Candidates(TuneGroups.Twitch)[i % Library.Candidates(TuneGroups.Twitch).Count].Id);
                 foreach (var arg in builder.Build(recipe, settings with { YoutubeWs = ws }).Where(a => a.StartsWith("--lua-desync=", StringComparison.Ordinal)))
                     data.Add(arg["--lua-desync=".Length..]);
             }

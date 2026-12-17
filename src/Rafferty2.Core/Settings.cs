@@ -25,6 +25,9 @@ public sealed record AppSettings
     public bool AutoTuneOnNewNetwork { get; init; } = true;
     public bool RestartOnCrash { get; init; } = true;
 
+    /// <summary>Looks for new versions in the background and installs them at the next start.</summary>
+    public bool AutoUpdate { get; init; } = true;
+
     /// <summary>Re-checks the sites in the background and re-tunes a group that stopped working.</summary>
     public bool Watchdog { get; init; } = true;
     public GameFilterMode GameFilter { get; init; } = GameFilterMode.Off;
@@ -107,15 +110,29 @@ public sealed record AppState
 {
     /// <summary>
     /// Bumped when results stored by an older version can no longer be trusted. 2.0.0 tested
-    /// YouTube with a fixed technique on the video servers, so its verdicts are wrong.
+    /// YouTube with a fixed technique on the video servers, so its verdicts are wrong. 2.0.1 and 2.0.2
+    /// used a short handshake and ran some techniques without TCP timestamps, which broke them.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>Missing in files written by 2.0.0, which reads as 0.</summary>
     public int Version { get; init; }
     public Dictionary<string, NetworkMemory> Networks { get; init; } = new(StringComparer.Ordinal);
 
-    public AppState Upgrade() => Version >= CurrentVersion ? this : new AppState { Version = CurrentVersion };
+    public AppState Upgrade() => Version switch
+    {
+        >= CurrentVersion => this,
+        // The chosen alts stay: the check after the start re-tunes whatever does not really work.
+        2 => new AppState
+        {
+            Version = CurrentVersion,
+            Networks = Networks.ToDictionary(n => n.Key, n => n.Value with
+            {
+                Verdicts = n.Value.Verdicts.Where(v => v.Key == TuneGroups.Voice).ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal)
+            }, StringComparer.Ordinal)
+        },
+        _ => new AppState { Version = CurrentVersion }
+    };
 }
 
 public sealed record NetworkMemory
@@ -129,7 +146,7 @@ public sealed record NetworkMemory
     public IReadOnlyDictionary<string, TechniqueVerdict>? For(string group) => Verdicts.GetValueOrDefault(group);
 }
 
-public sealed record TechniqueVerdict(int Passed, int Total, double LatencyMs, DateTimeOffset TestedAt, string? Problem = null)
+public sealed record TechniqueVerdict(int Passed, int Total, double LatencyMs, DateTimeOffset TestedAt, string? Problem = null, double? Mbps = null)
 {
     public double Ratio => Total == 0 ? 0 : (double)Passed / Total;
 }

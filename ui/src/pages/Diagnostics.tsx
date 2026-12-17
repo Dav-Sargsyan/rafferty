@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 
 const OUTCOME: Record<CheckOutcome, string> = {
   ok: 'открылся', timeout: 'нет ответа', stalled: 'замирает', reset: 'обрывается', dns: 'адрес не найден',
-  certificate: 'подмена сертификата', unsupported: 'не поддерживается', error: 'ошибка',
+  certificate: 'подмена сертификата', slow: 'медленно', unreachable: 'сервер недоступен', unsupported: 'не поддерживается', error: 'ошибка',
 };
 
 const tone = (severity: SystemCheck['severity']) => severity === 'ok' ? 'ok' : severity === 'info' ? 'idle' : severity === 'warning' ? 'warn' : 'bad';

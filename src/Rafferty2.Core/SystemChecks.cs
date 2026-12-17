@@ -35,7 +35,7 @@ public sealed class SystemChecks(AppPaths paths)
     private static readonly string[] ForeignEngines = ["winws", "winws2", "goodbyedpi"];
     private static readonly string[] ForeignServices = ["zapret", "winws1", "winws2", "GoodbyeDPI"];
     private static readonly string[] SecureDns = ["1.1.1.1", "1.0.0.1"];
-    private static readonly string[] HostsKeywords = ["youtube", "youtu.be", "discord", "googlevideo", "ytimg"];
+    private static readonly string[] HostsKeywords = ["youtube", "youtu.be", "discord", "googlevideo", "ytimg", "twitch", "ttvnw", "jtvnw", "live-video.net"];
 
     private string HostsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
 
@@ -222,7 +222,7 @@ public sealed class SystemChecks(AppPaths paths)
             var hits = ReadHostsLines().Select(l => l.Trim()).Where(IsBlockingHostsLine).Take(3).ToArray();
             return hits.Length == 0
                 ? new("hosts", "Файл hosts", CheckSeverity.Ok, "Ничего лишнего")
-                : new("hosts", "Файл hosts", CheckSeverity.Warning, $"В нём есть строки для YouTube или Discord, они мешают: {string.Join("; ", hits)}", "Убрать эти строки");
+                : new("hosts", "Файл hosts", CheckSeverity.Warning, $"В нём есть строки для YouTube, Discord или Twitch, они мешают: {string.Join("; ", hits)}", "Убрать эти строки");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -259,6 +259,18 @@ public sealed class SystemChecks(AppPaths paths)
         }
         File.WriteAllLines(HostsPath, lines);
         return $"Строк убрано: {changed}. Копия старого файла — hosts.rafferty-backup.";
+    }
+
+    /// <summary>
+    /// Switches TCP timestamps on. Windows leaves them off by default, and several techniques mark
+    /// their decoys with a stale timestamp. Returns true when the setting was changed.
+    /// </summary>
+    public static async Task<bool> EnableTimestampsAsync(CancellationToken token = default)
+    {
+        var (_, output) = await WindowsSystem.RunAsync("netsh", "interface tcp show global", token).ConfigureAwait(false);
+        if (ParseTimestamps(output) != false) return false;
+        var (code, _) = await WindowsSystem.RunAsync("netsh", "interface tcp set global timestamps=enabled", token).ConfigureAwait(false);
+        return code == 0;
     }
 
     private static async Task<SystemCheck> TcpTimestampsAsync(CancellationToken token)

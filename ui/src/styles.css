@@ -99,8 +99,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .window-controls button.is-close:hover { background: #c42b1c; color: #fff; }
 
 .content { overflow: auto; padding: 28px 32px 40px; scrollbar-gutter: stable; }
-.content::-webkit-scrollbar { width: 10px; }
-.content::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 3px solid var(--ink); }
+.content::-webkit-scrollbar, .sheet::-webkit-scrollbar { width: 10px; }
+.content::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 3px solid var(--ink); }
 
 .resize { position: fixed; z-index: 100; app-region: no-drag; -webkit-app-region: no-drag; }
 .resize-n, .resize-s { left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
@@ -288,7 +288,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 .services {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--line-soft);
   border-radius: 16px;
@@ -297,15 +297,17 @@ ul { list-style: none; margin: 0; padding: 0; }
   display: grid;
   grid-template-columns: auto 1fr;
   grid-template-areas: 'icon name' 'state state' 'detail detail' 'alt alt';
-  align-content: start;
+  /* Rows are shared, so a two-line name does not push one tile's state below the others. */
+  grid-row: span 4;
+  grid-template-rows: subgrid;
   column-gap: 10px;
   row-gap: 4px;
-  padding: 16px 20px 18px;
+  padding: 16px 18px 18px;
   min-width: 0;
 }
 .service + .service { border-left: 1px solid var(--line-soft); }
 .service-icon { grid-area: icon; color: var(--faint); display: grid; place-items: center; }
-.service-name { grid-area: name; font-weight: 600; font-size: var(--step-1); }
+.service-name { grid-area: name; font-weight: 600; font-size: var(--step-1); line-height: 1.25; align-self: center; }
 .service-state { grid-area: state; display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text); }
 .service-detail { grid-area: detail; color: var(--faint); font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 18px; }
 .service-alt { grid-area: alt; margin-top: 8px; }
@@ -326,6 +328,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .service.is-bad .service-icon { color: var(--bad); }
 .service.is-warn .service-icon { color: var(--lamp); }
 
+.update-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px 10px 20px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); color: var(--muted); }
 .home-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: var(--faint); font-size: var(--step--1); }
 
 /* ---------- Pages ---------- */
@@ -517,6 +520,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 @media (max-width: 900px) {
   .hero { grid-template-columns: 200px 1fr; gap: 28px; }
   .recipe-slot { grid-template-columns: 1fr 240px; }
+}
+
+@media (max-height: 660px) {
+  .issue { padding-block: 5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

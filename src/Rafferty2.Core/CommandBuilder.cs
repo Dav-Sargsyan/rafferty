@@ -21,8 +21,11 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
     public IReadOnlyList<string> Build(Recipe recipe, AppSettings settings)
     {
         var youtube = library.Tls(recipe.Youtube);
+        var video = library.Tls(recipe.Video);
+        var twitch = library.Tls(recipe.Twitch);
         var sites = library.Tls(recipe.Sites);
         var quic = library.Quic(recipe.Quic);
+        var youtubeQuic = library.Quic(recipe.YoutubeQuic);
         var voice = library.Voice(recipe.Voice);
         var gameUdp = library.GameUdp(recipe.GameUdp);
         var gameTcpPorts = settings.GameFilter is GameFilterMode.Tcp or GameFilterMode.All ? settings.GameTcpPorts : null;
@@ -44,26 +47,39 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
             args.Add(Lua("wssize-retry.lua"));
         }
 
-        args.AddRange(youtube.Globals.Concat(sites.Globals).Distinct(StringComparer.Ordinal));
+        args.AddRange(youtube.Globals.Concat(video.Globals).Concat(twitch.Globals).Concat(sites.Globals).Distinct(StringComparer.Ordinal));
         args.Add(Lua("rafferty-blobs.lua"));
         args.Add(Lua("engine-lib.lua"));
         args.Add(Lua("engine-desync.lua"));
+        args.Add(Lua("rafferty-desync.lua"));
 
         // Shared exclusion templates imported by the profiles below.
         args.AddRange(["--template=i", $"--ipset-exclude={List(ListFiles.IpExclude)}", $"--ipset-exclude={List(ListFiles.MyIpExclude)}"]);
         args.AddRange(["--new", "--template=h", $"--hostlist-exclude={List(ListFiles.Exclude)}", $"--hostlist-exclude={List(ListFiles.MyExclude)}", "--import=i"]);
 
+        // Video comes before everything else: its servers are also covered by the wider lists below.
+        Profile(args, "YoutubeVideo", ["--filter-tcp=443", "--hostlist-domains=googlevideo.com"]);
         if (window)
-        {
-            // The video servers get the same tuned technique as the rest of YouTube, plus a smaller
-            // server window. A fixed technique here once overrode tuning and broke video entirely.
-            Profile(args, "YoutubeVideoWindow", ["--filter-tcp=443", "--hostlist-domains=googlevideo.com"]);
             args.AddRange(["--payload=all", "--in-range=-s1", "--lua-desync=wssize_first_retry", "--lua-desync=wssize_compensate",
                 "--in-range=x", "--lua-desync=wssize:wsize=1:scale=1"]);
-            args.AddRange(Calls(youtube.Pre.Select(ZeroIpId)));
-            args.Add("--payload=tls_client_hello");
-            args.AddRange(Calls(youtube.Tls.Select(ZeroIpId)));
-        }
+        args.AddRange(Calls(video.Pre.Select(ZeroIpId)));
+        args.Add("--payload=tls_client_hello");
+        args.AddRange(Calls(video.Tls.Select(ZeroIpId)));
+
+        Profile(args, "YoutubeQuic", ["--filter-udp=443", $"--hostlist={List(ListFiles.Youtube)}"]);
+        args.Add("--payload=quic_initial");
+        args.AddRange(Calls(youtubeQuic.Actions));
+
+        // Left alone, Twitch still needs its own profiles, or the lists below would pick it up by address.
+        Profile(args, "TwitchQuic", ["--filter-udp=443", $"--hostlist={List(ListFiles.Twitch)}", "--import=h"]);
+        args.Add("--payload=quic_initial");
+        // With an alt in use browsers are sent over TLS, where the alt works.
+        args.AddRange(Calls(twitch.Id == TechniqueLibrary.AsIs ? twitch.Tls : library.Quic(TechniqueLibrary.QuicOff).Actions));
+
+        Profile(args, "Twitch", ["--filter-tcp=443", $"--hostlist={List(ListFiles.Twitch)}", "--import=h"]);
+        args.AddRange(Calls(twitch.Pre));
+        args.Add("--payload=tls_client_hello");
+        args.AddRange(Calls(twitch.Tls));
 
         Profile(args, "Quic", ["--filter-udp=443", $"--hostlist={List(ListFiles.Sites)}", $"--hostlist={List(ListFiles.MySites)}", "--import=h"]);
         args.Add("--payload=quic_initial");
@@ -178,6 +194,7 @@ public static class ListFiles
 {
     public const string Sites = "sites.txt";
     public const string Youtube = "youtube.txt";
+    public const string Twitch = "twitch.txt";
     public const string Exclude = "exclude.txt";
     public const string IpExclude = "ip-exclude.txt";
     public const string IpRanges = "ip-ranges.txt";

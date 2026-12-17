@@ -6,34 +6,40 @@ import { Lamp, type LampState } from '../components/Lamp';
 import { Icon, type IconName } from '../components/Icon';
 import { Spinner, StatusMark } from '../components/Controls';
 
-/** Services on the home page; those with a group show their alt and arrows to switch it. */
-const SERVICES: { id: string; name: string; icon: IconName; group?: 'youtube' | 'sites' | 'voice'; units?: string }[] = [
+/** Services on the home page (the internet check only speaks up when it fails); those with a group show their alt and arrows to switch it. */
+const SERVICES: { id: string; name: string; icon: IconName; group?: 'youtube' | 'video' | 'sites' | 'voice' | 'twitch'; units?: string }[] = [
   { id: 'youtube', name: 'YouTube', icon: 'play', group: 'youtube' },
+  { id: 'video', name: 'Видео YouTube', icon: 'film', group: 'video', units: 'серверов' },
   { id: 'discord', name: 'Discord', icon: 'message', group: 'sites' },
   { id: 'voice', name: 'Голос Discord', icon: 'mic', group: 'voice', units: 'серверов' },
-  { id: 'internet', name: 'Интернет', icon: 'globe' },
+  { id: 'twitch', name: 'Twitch', icon: 'twitch', group: 'twitch', units: 'серверов' },
 ];
 
-const GROUP_NAMES: Record<string, string> = { youtube: 'YouTube', sites: 'Discord и сайты', voice: 'Голос Discord' };
-const TUNE_GROUPS = ['youtube', 'sites', 'voice'] as const;
+const GROUP_NAMES: Record<string, string> = { youtube: 'YouTube', video: 'Видео YouTube', sites: 'Discord и сайты', voice: 'Голос Discord', twitch: 'Twitch' };
+const TUNE_GROUPS = ['youtube', 'video', 'sites', 'voice', 'twitch'] as const;
 
 interface Status { title: string; text: string; lamp: LampState }
 
 function describe(s: Snapshot, reports: TargetReport[] | null): Status {
   const running = s.engine.state === 'running';
   if (!s.isAdministrator) return { lamp: 'trouble', title: 'Нужны права администратора', text: 'Без них Windows не даёт Rafferty работать с трафиком. Перезапустите программу — Windows спросит разрешение.' };
-  if (s.activity === 'tuning') return { lamp: 'warming', title: 'Подбираю настройки', text: 'Пробую способы обхода по очереди и проверяю каждый настоящей загрузкой. Обычно это меньше минуты.' };
+  if (s.activity === 'tuning') return { lamp: 'warming', title: 'Подбираю настройки', text: 'Пробую способы обхода по очереди и проверяю каждый настоящей загрузкой. Обычно это одна-две минуты.' };
   if (s.activity === 'repair') return { lamp: 'warming', title: 'Чиню', text: 'Это займёт несколько секунд.' };
   if (s.activity === 'selftest') return { lamp: 'warming', title: 'Самопроверка', text: 'Запускаю каждый набор приёмов, чтобы убедиться, что движок их принимает.' };
   if (s.engine.state === 'starting') return { lamp: 'warming', title: 'Включаю', text: 'Пара секунд.' };
   if (s.engine.state === 'stopping') return { lamp: 'warming', title: 'Выключаю', text: 'Пара секунд.' };
   if (s.engine.state === 'failed') return { lamp: 'trouble', title: 'Не удалось включить', text: s.engine.error ?? 'Откройте «Диагностику» — там видно, что мешает.' };
-  if (!running) return { lamp: 'off', title: 'Обход выключен', text: 'Нажмите на лампу. YouTube и Discord заработают через пару секунд.' };
-  if (s.checking || !reports) return { lamp: 'lit', title: 'Обход включён', text: 'Проверяю, всё ли открывается…' };
+  if (!running) return { lamp: 'off', title: 'Обход выключен', text: 'Нажмите на лампу. YouTube, Discord и Twitch заработают через пару секунд.' };
+  if (s.checking || !reports) {
+    const only = SERVICES.filter(x => s.checkingTargets.includes(x.id));
+    return { lamp: 'lit', title: 'Обход включён', text: only.length > 0 && only.length < SERVICES.length ? `Проверяю: ${only.map(x => x.name).join(', ')}…` : 'Проверяю, всё ли открывается…' };
+  }
   const broken = reports.filter(r => r.id !== 'internet' && r.health !== 'working');
+  const slow = broken.filter(r => r.hosts.every(h => h.reached));
   const offline = reports.find(r => r.id === 'internet')?.health === 'blocked';
   if (offline) return { lamp: 'trouble', title: 'Нет интернета', text: 'Не открываются даже обычные сайты. Проверьте подключение к сети.' };
-  if (broken.length === 0) return { lamp: 'lit', title: 'Всё работает', text: 'YouTube, Discord и голосовые звонки работают. Можно свернуть окно — Rafferty останется в трее.' };
+  if (broken.length === 0) return { lamp: 'lit', title: 'Всё работает', text: 'YouTube, Discord, голосовые звонки и Twitch работают. Можно свернуть окно — Rafferty останется в трее.' };
+  if (slow.length === broken.length) return { lamp: 'lit', title: 'Видео загружается медленно', text: `${slow.map(r => r.name).join(' и ')}: открывается, но может подтормаживать. Переключите альт стрелками ниже или нажмите «Что-то не работает?» — Rafferty поищет быстрее.` };
   return { lamp: 'trouble', title: 'Работает не всё', text: `${broken.map(r => r.name).join(' и ')} пока не работает. Переключите альт стрелками ниже или нажмите «Что-то не работает?» — Rafferty подберёт сам.` };
 }
 
@@ -71,7 +77,7 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
                   <li key={g} className={found ? 'is-found' : undefined}>
                     <StatusMark tone={found ? 'ok' : 'busy'} />
                     <span className="tune-group">{GROUP_NAMES[g]}</span>
-                    <span className="tune-what">{found ? `работает ${techniqueName(techniques, found)}` : current ? `пробую ${techniqueName(techniques, current.techniqueId)}` : ''}</span>
+                    <span className="tune-what">{found ? (found === 'as-is' ? 'работает без обхода' : `работает ${techniqueName(techniques, found)}`) : current ? (current.techniqueId === 'as-is' ? 'пробую без обхода' : `пробую ${techniqueName(techniques, current.techniqueId)}`) : ''}</span>
                   </li>
                 );
               })}
@@ -112,14 +118,21 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
         {SERVICES.map(service => (
           <ServiceTile key={service.id} name={service.name} icon={service.icon} units={service.units}
             report={s.lastReports?.find(r => r.id === service.id) ?? null}
-            live={s.checking ? [...liveChecks.values()].filter(h => h.targetId === service.id) : null}
-            checking={s.checking}
+            live={s.checkingTargets.includes(service.id) ? [...liveChecks.values()].filter(h => h.targetId === service.id) : null}
+            checking={s.checkingTargets.includes(service.id)}
             alt={service.group ? (
               <AltSwitch group={service.group} name={techniqueName(techniques, s.recipe[SLOT[service.group]])}
                 disabled={busy || !s.isAdministrator} />
             ) : null} />
         ))}
       </section>
+
+      {s.update.state === 'ready' && (
+        <div className="update-bar">
+          <span>Версия {s.update.version} скачана. Она включится при следующем запуске.</span>
+          <button type="button" className="button is-small" disabled={busy} onClick={() => void run(() => api.installUpdate())}>Обновить сейчас</button>
+        </div>
+      )}
 
       <footer className="home-foot">
         <span>
@@ -135,7 +148,7 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
   );
 }
 
-const SLOT: Record<'youtube' | 'sites' | 'voice', keyof Recipe> = { youtube: 'youtube', sites: 'sites', voice: 'voice' };
+const SLOT: Record<'youtube' | 'video' | 'sites' | 'voice' | 'twitch', keyof Recipe> = { youtube: 'youtube', video: 'video', sites: 'sites', voice: 'voice', twitch: 'twitch' };
 
 /** "‹ Альт 3 ›": one click switches the alt and the sites are checked again right away. */
 function AltSwitch({ group, name, disabled }: { group: string; name: string; disabled: boolean }) {
@@ -172,7 +185,9 @@ function ServiceTile({ name, icon, report, live, checking, alt, units = 'адр�
   } else if (report) {
     const ok = report.hosts.filter(h => h.ok);
     const latency = ok.length ? Math.round(ok.reduce((sum, h) => sum + (h.latencyMs ?? 0), 0) / ok.length) : null;
-    if (report.health === 'working') { tone = 'ok'; label = 'Работает'; detail = latency ? `отклик ${latency} мс` : ''; }
+    const mbps = Math.max(0, ...report.hosts.map(h => h.mbps ?? 0));
+    if (report.health === 'working') { tone = 'ok'; label = 'Работает'; detail = mbps ? `${Math.round(mbps)} Мбит/с` : latency ? `отклик ${latency} мс` : ''; }
+    else if (report.health === 'partial' && report.hosts.every(h => h.reached)) { tone = 'warn'; label = 'Медленно'; detail = `${mbps.toFixed(1)} Мбит/с`; }
     else if (report.health === 'partial') { tone = 'warn'; label = 'Частично'; detail = `${ok.length} из ${report.hosts.length} ${units}`; }
     else if (report.health === 'blocked') { tone = 'bad'; label = 'Не работает'; detail = report.hosts.find(h => h.problem)?.problem ?? ''; }
   }

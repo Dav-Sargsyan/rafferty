@@ -56,5 +56,4 @@ betterttv.net
 7tv.io
 localizeapi.com
 klipy.com
-live-video.net
 googlevideo.com

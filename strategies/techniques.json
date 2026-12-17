@@ -11,17 +11,17 @@
     {
       "id": "decoy-split",
       "name": "Альт 2",
-      "about": "Перед настоящим рукопожатием уходит подделка со старой отметкой времени, само рукопожатие режется по имени сайта.",
+      "about": "Перед настоящим рукопожатием уходит подделка со старой отметкой времени, само рукопожатие режется после первого байта.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=6",
-        "fakedsplit:pos=1,sld+1,midsld+1:tcp_ts=-600000:nofake4:repeats=5"
+        "fakedsplit:pos=1:tcp_ts=-600000:nofake4:repeats=5"
       ]
     },
     {
       "id": "host-mask",
       "name": "Альт 3",
       "about": "Имя сайта прячется между двумя поддельными именами.",
-      "groups": ["youtube"],
+      "groups": ["youtube", "video"],
       "tls": ["hostfakesplit:host=www.google.com:tcp_ts=-600000:repeats=4"],
       "http": "same"
     },
@@ -103,10 +103,10 @@
     {
       "id": "decoy-split-badseq",
       "name": "Альт 13",
-      "about": "Подделки с неверным номером пакета и разрез рукопожатия у имени сайта.",
+      "about": "Подделки с неверным номером пакета и разрез рукопожатия после первого байта.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8",
-        "fakedsplit:pos=1,sld+2,midsld-1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8"
+        "fakedsplit:pos=1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8"
       ],
       "http": "same"
     },
@@ -184,6 +184,105 @@
         "multidisorder:pos=1,midsld"
       ],
       "http": "same"
+    },
+    {
+      "id": "twin",
+      "name": "Альт 21",
+      "about": "Двойник: рядом с каждым куском настоящего рукопожатия идёт такой же кусок с именем google.com. Что бы ни склеил DPI, получится разрешённый сайт.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=www.google.com:tcp_ts=-600000:repeats=4:after"],
+      "http": "same"
+    },
+    {
+      "id": "twin-reverse",
+      "name": "Альт 22",
+      "about": "Двойник, а куски уходят с конца. Подделки помечены старым номером пакета.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=www.google.com:reverse:after:tcp_seq=-10000:tcp_ack=-66000:repeats=6"],
+      "http": "same"
+    },
+    {
+      "id": "twin-lead",
+      "name": "Альт 23",
+      "about": "Сначала целиком уходит рукопожатие-двойник, затем настоящее, нарезанное вокруг имени сайта.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=www.google.com:lead:after:pos=1,host,midsld,endhost:tcp_ts=-600000:repeats=3"],
+      "http": "same"
+    },
+    {
+      "id": "twin-noack",
+      "name": "Альт 24",
+      "about": "Двойник без отметки о подтверждении: серверы такие пакеты отбрасывают, DPI читает.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=www.google.com:lead:after:tcp_flags_unset=ACK:repeats=4"],
+      "http": "same"
+    },
+    {
+      "id": "twin-md5",
+      "name": "Альт 25",
+      "about": "Двойник с подписью MD5, куски уходят с конца.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=www.google.com:lead:reverse:pos=host+1,midsld,endhost-2:tcp_md5:repeats=4"],
+      "http": "same"
+    },
+    {
+      "id": "twin-badsum",
+      "name": "Альт 26",
+      "about": "Двойник с испорченной контрольной суммой.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=www.google.com:lead:after:badsum:repeats=6"],
+      "http": "same"
+    },
+    {
+      "id": "twin-ru",
+      "name": "Альт 27",
+      "about": "Двойник с именем российского сайта.",
+      "first": ["video", "twitch"],
+      "tls": ["twin:host=ya.ru:lead:after:pos=1,host,midsld,endhost:tcp_ts=-600000:repeats=4"],
+      "http": "same"
+    },
+    {
+      "id": "scatter",
+      "name": "Альт 28",
+      "about": "Без подделок: рукопожатие режется на семь кусков, имя сайта — на четыре, и всё уходит с конца.",
+      "first": ["video", "twitch"],
+      "tls": ["multidisorder:pos=2,host,host+4,sld+1,midsld+1,endhost"],
+      "http": "same"
+    },
+    {
+      "id": "twitch-twin",
+      "name": "Альт 29",
+      "about": "Для Twitch. Перед настоящим началом соединения идёт его двойник с именем www.amazon.com: стримы лежат на серверах Amazon, и такое имя там выглядит обычным.",
+      "groups": ["twitch"],
+      "first": ["twitch"],
+      "http": "same",
+      "tls": ["twin:host=www.amazon.com:lead:after:pos=1,host,midsld,endhost:tcp_ts=-600000:repeats=4"]
+    },
+    {
+      "id": "twitch-twin-reverse",
+      "name": "Альт 30",
+      "about": "Для Twitch. Кусочки идут с конца к началу, рядом с каждым — двойник с именем www.amazon.com и старым номером пакета.",
+      "groups": ["twitch"],
+      "first": ["twitch"],
+      "http": "same",
+      "tls": ["twin:host=www.amazon.com:reverse:after:tcp_seq=-10000:tcp_ack=-66000:repeats=6"]
+    },
+    {
+      "id": "twitch-twin-md5",
+      "name": "Альт 31",
+      "about": "Для Twitch. Двойник с именем www.amazon.com помечен подписью MD5: сервер такой пакет отбрасывает, а DPI принимает за настоящий.",
+      "groups": ["twitch"],
+      "first": ["twitch"],
+      "http": "same",
+      "tls": ["twin:host=www.amazon.com:lead:reverse:pos=host+1,midsld,endhost-2:tcp_md5:repeats=4"]
+    },
+    {
+      "id": "as-is",
+      "name": "Без обхода",
+      "about": "Rafferty не трогает Twitch. Лучший вариант, если провайдер его не режет.",
+      "groups": ["twitch"],
+      "http": "same",
+      "tls": ["pass"]
     }
   ],
   "quic": [
@@ -210,6 +309,12 @@
       "name": "Альт 4",
       "about": "Много одинаковых подделок подряд.",
       "actions": ["fake:blob=quic_google:repeats=11"]
+    },
+    {
+      "id": "quic-off",
+      "name": "Альт 5",
+      "about": "QUIC не пропускается: браузер сразу открывает сайт обычным путём, который Rafferty проверяет и подбирает.",
+      "actions": ["drop"]
     }
   ],
   "voice": [

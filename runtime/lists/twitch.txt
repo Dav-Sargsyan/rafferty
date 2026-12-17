@@ -1,0 +1,7 @@
+twitch.tv
+ttvnw.net
+jtvnw.net
+live-video.net
+twitchcdn.net
+ext-twitch.tv
+twitchsvc.net

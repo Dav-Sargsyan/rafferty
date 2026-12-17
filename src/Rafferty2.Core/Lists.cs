@@ -19,6 +19,7 @@ public sealed partial class Lists(AppPaths paths, AppLog log)
         (MyIpExclude, ListFiles.MyIpExclude, "Не трогать (IP)", "Адреса и подсети, которые обход пропускает без изменений.", true),
         ("sites", ListFiles.Sites, "Встроенный список сайтов", "Discord и другие заблокированные сервисы.", false),
         ("youtube", ListFiles.Youtube, "Встроенный список YouTube", "Домены YouTube и Google, которые обрабатываются отдельно.", false),
+        ("twitch", ListFiles.Twitch, "Встроенный список Twitch", "Сайт Twitch и серверы стримов.", false),
         ("exclude", ListFiles.Exclude, "Встроенные исключения", "Сервисы, которые ломаются от обхода.", false),
         ("ip-ranges", ListFiles.IpRanges, "Подсети", "Адреса для режима «по списку подсетей» и для игр.", false),
     ];

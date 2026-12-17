@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../bridge';
 import { useStore } from '../store';
-import type { About, ListInfo, Settings as SettingsType } from '../types';
+import type { About, ListInfo, Settings as SettingsType, UpdateInfo } from '../types';
 import { Toggle } from '../components/Controls';
 import { Icon } from '../components/Icon';
 
@@ -55,6 +55,18 @@ export function Settings() {
         placeholder="Добавить сайт, например online.sberbank.ru" empty="Пусто — Rafferty не трогает ваши сайты сверх встроенного списка." />
 
       <section className="panel">
+        <h2>Обновления</h2>
+        <Toggle label="Обновляться автоматически" hint="Rafferty сам скачает новую версию и проверит файл. Она включится при следующем запуске."
+          checked={settings.autoUpdate} onChange={v => save({ autoUpdate: v })} />
+        <div className="button-row">
+          {snapshot.update.state === 'ready'
+            ? <button type="button" className="button is-primary" disabled={snapshot.activity !== null} onClick={() => void run(() => api.installUpdate())}>Обновить до {snapshot.update.version}</button>
+            : <button type="button" className="button" disabled={snapshot.update.state === 'checking' || snapshot.update.state === 'downloading'} onClick={() => void run(() => api.checkUpdate())}><Icon name="refresh" /> Проверить обновления</button>}
+          <span className="panel-meta" aria-live="polite">{updateText(snapshot.update)}</span>
+        </div>
+      </section>
+
+      <section className="panel">
         <h2>О программе</h2>
         <p className="about">Rafferty {about?.version ?? ''}. Работает только на вашем компьютере: без VPN и чужих серверов, трафик никуда не уходит.</p>
         <div className="button-row">
@@ -64,6 +76,15 @@ export function Settings() {
       </section>
     </div>
   );
+}
+
+function updateText(u: UpdateInfo): string {
+  switch (u.state) {
+    case 'checking': return 'Проверяю…';
+    case 'downloading': return `Скачиваю версию ${u.version}: ${u.percent} %`;
+    case 'ready': return 'Скачана и проверена. Программа перезапустится.';
+    default: return u.message ?? '';
+  }
 }
 
 function SiteList({ id, title, hint, placeholder, empty }: { id: string; title: string; hint: string; placeholder: string; empty: string }) {

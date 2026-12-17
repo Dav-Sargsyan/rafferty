@@ -5,13 +5,13 @@ export type GameFilterMode = 'off' | 'tcp' | 'udp' | 'all';
 export type IpSetMode = 'none' | 'loaded' | 'any';
 export type YoutubeWsMode = 'off' | 'on';
 export type TuneStepState = 'testing' | 'passed' | 'partial' | 'failed';
-export type CheckOutcome = 'ok' | 'timeout' | 'stalled' | 'reset' | 'dns' | 'certificate' | 'unsupported' | 'error';
+export type CheckOutcome = 'ok' | 'timeout' | 'stalled' | 'reset' | 'dns' | 'certificate' | 'unsupported' | 'error' | 'slow' | 'unreachable';
 export type ServiceHealth = 'unknown' | 'working' | 'partial' | 'blocked';
 export type Severity = 'ok' | 'info' | 'warning' | 'problem';
 export type LogLevel = 'info' | 'success' | 'warning' | 'error' | 'engine';
 export type NoticeKind = 'info' | 'success' | 'warning' | 'error';
 export type Activity = 'tuning' | 'repair' | 'selftest';
-export type Issue = 'youtube' | 'discord' | 'voice' | 'game' | 'site' | 'exclude' | 'everything';
+export type Issue = 'youtube' | 'discord' | 'voice' | 'twitch' | 'game' | 'site' | 'exclude' | 'everything';
 
 export interface Recipe {
   youtube: string;
@@ -19,6 +19,10 @@ export interface Recipe {
   quic: string;
   voice: string;
   gameUdp: string;
+  /** YouTube's video servers. */
+  video: string;
+  youtubeQuic: string;
+  twitch: string;
 }
 
 export interface EngineStatus {
@@ -39,6 +43,7 @@ export interface Settings {
   notifications: boolean;
   autoTuneOnNewNetwork: boolean;
   restartOnCrash: boolean;
+  autoUpdate: boolean;
   watchdog: boolean;
   gameFilter: GameFilterMode;
   gameTcpPorts: string;
@@ -53,6 +58,7 @@ export interface ProtocolCheck {
   latencyMs: number | null;
   detail: string | null;
   bytes: number;
+  mbps: number | null;
 }
 
 export interface HostCheck {
@@ -60,6 +66,9 @@ export interface HostCheck {
   host: string;
   checks: ProtocolCheck[];
   ok: boolean;
+  /** Opens, though possibly slowly. */
+  reached: boolean;
+  mbps: number | null;
   latencyMs: number | null;
   problem: string | null;
 }
@@ -80,10 +89,20 @@ export interface Snapshot {
   activity: Activity | null;
   tuning: boolean;
   checking: boolean;
+  /** Ids of the services being checked right now. */
+  checkingTargets: string[];
   isAdministrator: boolean;
   lastReports: TargetReport[] | null;
   lastCheckedAt: string | null;
   tunedAt: string | null;
+  update: UpdateInfo;
+}
+
+export interface UpdateInfo {
+  state: 'idle' | 'checking' | 'downloading' | 'ready' | 'failed';
+  version: string | null;
+  percent: number;
+  message: string | null;
 }
 
 export interface TechniqueVerdict {
@@ -92,6 +111,7 @@ export interface TechniqueVerdict {
   latencyMs: number;
   testedAt: string;
   problem: string | null;
+  mbps: number | null;
   ratio: number;
 }
 
@@ -118,6 +138,7 @@ export interface GroupResult {
   checks: number;
   latencyMs: number | null;
   problem: string | null;
+  mbps: number | null;
 }
 
 export interface TuneRound {
@@ -192,6 +213,8 @@ export interface Api {
   removeFromList(id: string, value: string): Promise<boolean>;
   repair(issue: Issue, value?: string): Promise<RepairResult>;
   stepTechnique(group: string, delta: number): Promise<void>;
+  checkUpdate(): Promise<void>;
+  installUpdate(): Promise<void>;
   selfTest(): Promise<SelfTestResult[]>;
   saveReport(): Promise<string>;
   getLog(): Promise<LogLine[]>;

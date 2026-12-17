@@ -1,0 +1,122 @@
+using System.Net.Http;
+using System.Text.RegularExpressions;
+
+namespace Rafferty2.Core;
+
+/// <summary>
+/// Checks YouTube's video servers by really downloading from them. Some providers let the handshake
+/// through and then squeeze the stream or cut it after about a megabyte, so a small page proves
+/// nothing. YouTube's video files need a player's signature, but the same front servers hand out the
+/// 3 MB player script; asking for it over a googlevideo.com connection looks like video to the provider.
+/// </summary>
+public static partial class VideoProbe
+{
+    public const string TargetId = "video";
+    public const string FrontHost = "redirector.googlevideo.com";
+
+    /// <summary>Enough for 1080p without pauses.</summary>
+    public const double MinMbps = 5;
+
+    /// <summary>Below this size the speed says more about the connection warming up than about the line.</summary>
+    internal const long MinSpeedBytes = 768 * 1024;
+
+    private const string SiteHost = "www.youtube.com";
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static (DateTimeOffset At, string Path)? _file;
+    private static (DateTimeOffset At, string[] Hosts)? _nearest;
+
+    public static async Task<IReadOnlyList<HostCheck>> RunAsync(HttpClient client, ProbeOptions options, IProgress<HostCheck>? progress, CancellationToken token)
+    {
+        var hello = await BrowserHello.CheckAsync(FrontHost, options.Handshake, token).ConfigureAwait(false);
+        // A blocked handshake is the usual case while tuning: do not waste time on the download.
+        ProtocolCheck[] checks = hello.Outcome == CheckOutcome.Ok
+            ? [hello, await DownloadAsync(client, options, token).ConfigureAwait(false)]
+            : [hello];
+        var front = new HostCheck(TargetId, FrontHost, checks);
+        progress?.Report(front);
+        if (!front.Reached) return [front];
+
+        var nearest = await NearestAsync(client, options, token).ConfigureAwait(false);
+        var servers = await Task.WhenAll(nearest.Select(async host =>
+            new HostCheck(TargetId, host, [await BrowserHello.CheckAsync(host, options.Handshake, token).ConfigureAwait(false)]))).ConfigureAwait(false);
+        // A cache server that is down for everybody says nothing about the technique.
+        var answered = servers.Where(s => s.Checks[0].Outcome is not (CheckOutcome.Unreachable or CheckOutcome.Dns)).ToArray();
+        foreach (var server in answered) progress?.Report(server);
+        return [front, .. answered];
+    }
+
+    private static async Task<ProtocolCheck> DownloadAsync(HttpClient client, ProbeOptions options, CancellationToken token)
+    {
+        const string protocol = "Загрузка";
+        if (_file is not { } file || file.At < DateTimeOffset.Now.AddHours(-6))
+        {
+            var (text, problem) = await GetTextAsync(client, "/iframe_api", options, token).ConfigureAwait(false);
+            if (text is null) return problem! with { Protocol = protocol };
+            if (PlayerPath(text) is not { } path) return new(protocol, CheckOutcome.Unsupported, null, "Скорость не измерена: YouTube изменил страницу");
+            _file = file = (DateTimeOffset.Now, path);
+        }
+        await Probe.SpeedGate.WaitAsync(token).ConfigureAwait(false);
+        ProtocolCheck check;
+        try { check = await Probe.DownloadAsync(client, protocol, Request(file.Path), options.VideoBytes, options, token).ConfigureAwait(false); }
+        finally { Probe.SpeedGate.Release(); }
+        if (check.Outcome != CheckOutcome.Ok) return check;
+        if (check.Detail?.StartsWith("HTTP 200", StringComparison.Ordinal) != true)
+        {
+            _file = null;
+            return check with { Outcome = CheckOutcome.Unsupported, Detail = "Скорость не измерена: файл не найден" };
+        }
+        return check;
+    }
+
+    /// <summary>The video servers YouTube gives this connection, read from a public watch page once an hour.</summary>
+    private static async Task<string[]> NearestAsync(HttpClient client, ProbeOptions options, CancellationToken token)
+    {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (_nearest is { } cache && cache.At > DateTimeOffset.Now.AddHours(-1)) return cache.Hosts;
+            var (text, _) = await GetTextAsync(client, "/watch?v=aqz-KE-bpKQ", options, token).ConfigureAwait(false);
+            var hosts = text is null ? [] : VideoHosts(text);
+            _nearest = (DateTimeOffset.Now, hosts);
+            return hosts;
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>A new network may be served by other servers.</summary>
+    public static void Forget() => _nearest = null;
+
+    private static async Task<(string? Text, ProtocolCheck? Problem)> GetTextAsync(HttpClient client, string path, ProbeOptions options, CancellationToken token)
+    {
+        using var body = new MemoryStream();
+        var check = await Probe.DownloadAsync(client, "TLS", Request(path), 4 * 1024 * 1024, options, token, body).ConfigureAwait(false);
+        return check.Outcome is CheckOutcome.Ok or CheckOutcome.Slow ? (System.Text.Encoding.UTF8.GetString(body.ToArray()), null) : (null, check);
+    }
+
+    private static HttpRequestMessage Request(string path)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, $"https://{FrontHost}{path}");
+        request.Headers.Host = SiteHost;
+        return request;
+    }
+
+    internal static string? PlayerPath(string script) =>
+        PlayerId().Match(script) is { Success: true } m ? $"/s/player/{m.Groups[1].Value}/player_ias.vflset/en_US/base.js" : null;
+
+    /// <summary>The two servers the page mentions most.</summary>
+    internal static string[] VideoHosts(string page) => VideoHost().Matches(page)
+        .GroupBy(m => m.Value, StringComparer.Ordinal)
+        .OrderByDescending(g => g.Count())
+        .Take(2)
+        .Select(g => g.Key)
+        .ToArray();
+
+    [GeneratedRegex(@"player\\?/([0-9a-f]{8})\\?/")]
+    private static partial Regex PlayerId();
+
+    [GeneratedRegex(@"\brr\d+---sn-[a-z0-9-]+\.googlevideo\.com\b")]
+    private static partial Regex VideoHost();
+}

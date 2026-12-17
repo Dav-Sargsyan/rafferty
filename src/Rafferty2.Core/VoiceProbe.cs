@@ -21,8 +21,11 @@ public static class VoiceProbe
     /// <summary>Discord's public list of the voice regions nearest to the caller, with server addresses.</summary>
     private const string RegionsUrl = "https://latency.discord.media/rtc";
 
-    /// <summary>Ports to try on every server: two from each range Discord uses.</summary>
-    internal static readonly int[] Ports = [19302, 19320, 50001, 50004];
+    /// <summary>
+    /// Ports to try on every server: the first two of each range Discord uses. Many servers listen
+    /// on eight ports only, so a port from the middle of a range would miss them.
+    /// </summary>
+    internal static readonly int[] Ports = [19294, 19295, 50001, 50002];
 
     /// <summary>Used when the region list cannot be fetched (for example while Discord's sites are blocked).</summary>
     private static readonly (string Region, string Ip)[] Fallback =

@@ -62,7 +62,7 @@ public sealed class VoiceTests
     [Fact]
     public void EveryListIsNumberedAsAlts()
     {
-        foreach (var list in new[] { Library.TlsTechniques, Library.QuicTechniques, Library.VoiceTechniques, Library.GameUdpTechniques })
+        foreach (var list in new[] { Library.TlsTechniques.Where(t => t.Id != TechniqueLibrary.AsIs).ToArray(), Library.QuicTechniques, Library.VoiceTechniques, Library.GameUdpTechniques })
             Assert.Equal(Enumerable.Range(1, list.Count).Select(i => $"Альт {i}"), list.Select(t => t.Name));
     }
 }

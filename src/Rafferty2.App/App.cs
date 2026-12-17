@@ -7,7 +7,7 @@ using static Rafferty2.App.Native;
 namespace Rafferty2.App;
 
 /// <summary>Application lifetime: core, window, tray icon and exit.</summary>
-internal sealed class App(AppPaths paths, bool autostart)
+internal sealed class App(AppPaths paths, bool autostart, bool connect)
 {
     private readonly HostWindow _window = new();
     private RaffertyCore? _core;
@@ -62,7 +62,7 @@ internal sealed class App(AppPaths paths, bool autostart)
                 MB_ICONWARNING);
         }
 
-        if (_core.Settings.ConnectOnLaunch && _core.Snapshot().IsAdministrator)
+        if ((_core.Settings.ConnectOnLaunch || connect) && _core.Snapshot().IsAdministrator)
         {
             try { await _core.ConnectAsync(); }
             catch (Exception ex) { _core.Log.Error($"Автовключение: {ex.Message}"); }
@@ -100,6 +100,16 @@ internal sealed class App(AppPaths paths, bool autostart)
         {
             throw new InvalidOperationException("Запуск отменён. Без прав администратора обход не заработает.");
         }
+        UiThread.Current.Run(() => _ = ExitAsync());
+    }
+
+    /// <summary>Hands over to the downloaded version, which installs itself once this process has exited.</summary>
+    public void RestartForUpdate()
+    {
+        var target = Environment.ProcessPath!;
+        if (Updater.TakePending(paths, target, typeof(App).Assembly.GetName().Version!) is not { } file)
+            throw new InvalidOperationException("Скачанное обновление не найдено. Проверьте обновления ещё раз.");
+        Updater.Launch(file, target, _core?.Engine.Status.State == EngineState.Running ? [Updater.ConnectArgument] : []);
         UiThread.Current.Run(() => _ = ExitAsync());
     }
 

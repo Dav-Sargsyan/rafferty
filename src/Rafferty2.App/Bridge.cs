@@ -102,6 +102,8 @@ internal sealed class Bridge
                     ? r.Deserialize<Recipe>(Json) : null;
                 await _core.SetManualRecipeAsync(recipe is null ? null : _core.Library.Repair(recipe));
                 return null;
+            case "checkUpdate": await _core.Updater.CheckAsync(); return null;
+            case "installUpdate": _app.RestartForUpdate(); return null;
             case "getLists": return _core.Lists.All(includeContent: true);
             case "saveList": return await _core.SaveListAsync(Str("id"), Str("content"));
             case "addToList": return await _core.AddToListAsync(Str("id"), Str("value"));
@@ -121,7 +123,7 @@ internal sealed class Bridge
             case "getAbout":
                 return new
                 {
-                    version = typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "2.0.2",
+                    version = typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "2.0.3",
                     dataFolder = _core.Paths.Root,
                     techniques = _core.Library.TlsTechniques.Count + _core.Library.QuicTechniques.Count + _core.Library.VoiceTechniques.Count + _core.Library.GameUdpTechniques.Count,
                 };

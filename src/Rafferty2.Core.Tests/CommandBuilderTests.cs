@@ -21,28 +21,40 @@ public sealed class CommandBuilderTests
     public void ProfilesFollowAFixedOrder()
     {
         var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.All, IpSet = IpSetMode.Loaded, YoutubeWs = YoutubeWsMode.On });
-        Assert.Equal(["YoutubeVideoWindow", "Quic", "Voice", "DiscordMedia", "Youtube", "Sites", "IpQuic", "IpSites", "GameTcp", "GameUdp"], Profiles(args));
+        Assert.Equal(["YoutubeVideo", "YoutubeQuic", "TwitchQuic", "Twitch", "Quic", "Voice", "DiscordMedia", "Youtube", "Sites", "IpQuic", "IpSites", "GameTcp", "GameUdp"], Profiles(args));
     }
 
     [Fact]
     public void MinimalSettingsLeaveOnlyCoreProfiles()
     {
         var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.Off, IpSet = IpSetMode.None, YoutubeWs = YoutubeWsMode.Off });
-        Assert.Equal(["Quic", "Voice", "DiscordMedia", "Youtube", "Sites"], Profiles(args));
+        Assert.Equal(["YoutubeVideo", "YoutubeQuic", "TwitchQuic", "Twitch", "Quic", "Voice", "DiscordMedia", "Youtube", "Sites"], Profiles(args));
         Assert.Equal($"--wf-tcp-out={CommandBuilder.BaseTcpPorts}", args[0]);
         Assert.Equal($"--wf-udp-out={CommandBuilder.BaseUdpPorts}", args[1]);
         Assert.DoesNotContain(args, a => a.Contains("wssize", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void VideoServersAlwaysGetTheTunedYoutubeTechnique()
+    [Theory]
+    [InlineData(YoutubeWsMode.Off)]
+    [InlineData(YoutubeWsMode.On)]
+    public void VideoServersGetTheirOwnTunedTechnique(YoutubeWsMode window)
     {
-        var recipe = Library.Default with { Youtube = "decoy-overlap" };
-        var args = Builder.Build(recipe, new AppSettings { YoutubeWs = YoutubeWsMode.On });
-        var expected = ProfileArgs(args, "Youtube").Where(a => a.StartsWith("--lua-desync=", StringComparison.Ordinal)).ToArray();
-        var window = ProfileArgs(args, "YoutubeVideoWindow");
-        Assert.NotEmpty(expected);
-        Assert.All(expected, call => Assert.Contains(call, window));
+        var args = Builder.Build(Library.Default with { Youtube = "overlap", Video = "twin-reverse" }, new AppSettings { YoutubeWs = window });
+        var video = ProfileArgs(args, "YoutubeVideo");
+        Assert.Contains("--hostlist-domains=googlevideo.com", video);
+        Assert.Contains(video, a => a.StartsWith("--lua-desync=twin:", StringComparison.Ordinal));
+        Assert.DoesNotContain(video, a => a.Contains("multisplit", StringComparison.Ordinal));
+        Assert.Equal(window == YoutubeWsMode.On, video.Any(a => a.Contains("wssize", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void YoutubeQuicIsBlockedByDefaultButOtherQuicIsNot()
+    {
+        var args = Builder.Build(Library.Default, new AppSettings());
+        var youtube = ProfileArgs(args, "YoutubeQuic");
+        Assert.Contains(@"--hostlist=C:\data\lists\youtube.txt", youtube);
+        Assert.Contains("--lua-desync=drop", youtube);
+        Assert.DoesNotContain("--lua-desync=drop", ProfileArgs(args, "Quic"));
     }
 
     [Theory]
@@ -53,13 +65,13 @@ public sealed class CommandBuilderTests
     {
         var settings = new AppSettings { YoutubeWs = legacy }.Normalize();
         Assert.Equal(YoutubeWsMode.Off, settings.YoutubeWs);
-        Assert.DoesNotContain("YoutubeVideoWindow", Profiles(Builder.Build(Library.Default, settings)));
+        Assert.DoesNotContain(Builder.Build(Library.Default, settings), a => a.Contains("wssize", StringComparison.Ordinal));
     }
 
     [Fact]
     public void GlobalsComeBeforeLuaAndTemplates()
     {
-        var args = Builder.Build(new Recipe("deep-disorder", "zero-overlap", "quic-decoy", "voice-standard", "game-standard"), new AppSettings());
+        var args = Builder.Build(new Recipe("deep-disorder", "zero-overlap", "quic-decoy", "voice-standard", "game-standard", "twin", "quic-off", "as-is"), new AppSettings());
         var list = args.ToList();
         // Both techniques need the same inline blob; it is declared once.
         Assert.Single(args, a => a == "--blob=zero4:0x00000000");

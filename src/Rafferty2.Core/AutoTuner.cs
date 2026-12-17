@@ -9,7 +9,12 @@ public enum TuneMode { Quick, Full }
 public enum TuneStepState { Testing, Passed, Partial, Failed }
 
 /// <summary>How one technique did for one group in one round.</summary>
-public sealed record GroupResult(string Group, string TechniqueId, TuneStepState State, int Passed, int Checks, double? LatencyMs, string? Problem);
+/// <param name="Closed">Everything that failed refuses connections by address, before any technique can act.</param>
+public sealed record GroupResult(string Group, string TechniqueId, TuneStepState State, int Passed, int Checks, double? LatencyMs, string? Problem, double? Mbps = null, bool Closed = false)
+{
+    /// <summary>Something opened, even if too slowly.</summary>
+    public bool Useful => Passed > 0 || Mbps > 0;
+}
 
 /// <summary>One engine start during tuning: every group still searching gets its next candidate.</summary>
 public sealed record TuneRound(int Index, int Total, TuneStepState State, IReadOnlyList<GroupResult> Groups, string? Error);
@@ -27,7 +32,7 @@ public sealed record TuneResult(
     bool Cancelled)
 {
     public bool FullyWorking => Best.Count > 0 && Best.Values.All(b => b?.State == TuneStepState.Passed);
-    public bool AnyWorking => Best.Values.Any(b => b is { Passed: > 0 });
+    public bool AnyWorking => Best.Values.Any(b => b is { Useful: true });
 }
 
 /// <summary>
@@ -42,6 +47,9 @@ public sealed class AutoTuner(
     TechniqueLibrary library,
     AppLog log)
 {
+    /// <summary>After this many alts that open video but slowly, the line itself is slow: take the fastest one.</summary>
+    internal const int EnoughSlow = 5;
+
     public async Task<TuneResult> RunAsync(TuneRequest request, IProgress<TuneRound> progress, CancellationToken token)
     {
         var groups = request.Candidates.Keys.ToArray();
@@ -88,7 +96,7 @@ public sealed class AutoTuner(
                     results[group].Add(result);
                     var again = confirming.Contains(group);
                     log.Write(result.State == TuneStepState.Passed ? LogLevel.Success : LogLevel.Info,
-                        $"  {GroupName(group)} · {library.ForGroup(group, result.TechniqueId).Name}{(again ? " (повтор)" : "")}: {result.Passed}/{result.Checks}{(result.Problem is null ? "" : $" — {result.Problem}")}");
+                        $"  {GroupName(group)} · {library.ForGroup(group, result.TechniqueId).Name}{(again ? " (повтор)" : "")}: {result.Passed}/{result.Checks}{(result.Mbps is { } mbps ? $", {mbps:0.0} Мбит/с" : "")}{(result.Problem is null ? "" : $" — {result.Problem}")}");
 
                     if (request.Mode == TuneMode.Quick && result.State == TuneStepState.Passed)
                     {
@@ -98,6 +106,14 @@ public sealed class AutoTuner(
                     }
                     confirming.Remove(group);
                     position[group]++;
+                    // Twice in a row, because right after a start the network may need a moment.
+                    if (results[group].TakeLast(2).Count(r => r.Closed) == 2)
+                    {
+                        log.Info($"  {GroupName(group)}: серверы закрыты по адресу, альты тут не помогают.");
+                        position[group] = request.Candidates[group].Count;
+                    }
+                    if (request.Mode == TuneMode.Quick && results[group].Count(r => r.State != TuneStepState.Passed && r.Mbps > 0) >= EnoughSlow)
+                        position[group] = request.Candidates[group].Count;
                 }
             }
         }
@@ -140,9 +156,10 @@ public sealed class AutoTuner(
     {
         var passed = report.Hosts.Count(h => h.Ok);
         var latency = report.Hosts.Where(h => h.Ok && h.LatencyMs is not null).Select(h => h.LatencyMs!.Value).DefaultIfEmpty(0).Average();
-        var state = passed == report.Hosts.Count ? TuneStepState.Passed : passed == 0 ? TuneStepState.Failed : TuneStepState.Partial;
+        var state = passed > 0 && passed == report.Hosts.Count ? TuneStepState.Passed : report.Hosts.Any(h => h.Reached) ? TuneStepState.Partial : TuneStepState.Failed;
+        var closed = passed < report.Hosts.Count && report.Hosts.Where(h => !h.Ok).All(h => h.Checks.Any(c => c.Outcome == CheckOutcome.Unreachable));
         var problem = report.Hosts.FirstOrDefault(h => !h.Ok) is { } bad ? $"{bad.Host}: {bad.Problem}" : null;
-        return new(group, techniqueId, state, passed, report.Hosts.Count, passed > 0 ? latency : null, problem);
+        return new(group, techniqueId, state, passed, report.Hosts.Count, passed > 0 ? latency : null, problem, report.Hosts.Max(h => h.Mbps), closed);
     }
 
     private static TuneResult Finish(TuneRequest request, Dictionary<string, List<GroupResult>> results, List<TuneRound> rounds, bool cancelled)
@@ -167,15 +184,16 @@ public sealed class AutoTuner(
             var checks = g.Sum(r => r.Checks);
             var latencies = g.Where(r => r.LatencyMs is not null).Select(r => r.LatencyMs!.Value).ToArray();
             var state = g.All(r => r.State == TuneStepState.Passed) ? TuneStepState.Passed
-                : passed == 0 ? TuneStepState.Failed : TuneStepState.Partial;
+                : g.Any(r => r.Useful) ? TuneStepState.Partial : TuneStepState.Failed;
             return new GroupResult(g.First().Group, g.Key, state, passed, checks,
-                latencies.Length > 0 ? latencies.Average() : null, g.LastOrDefault(r => r.Problem is not null)?.Problem);
+                latencies.Length > 0 ? latencies.Average() : null, g.LastOrDefault(r => r.Problem is not null)?.Problem, g.Average(r => r.Mbps), g.All(r => r.Closed));
         });
 
-    /// <summary>Most sites opened wins; ties go to the lower latency.</summary>
+    /// <summary>Most sites opened wins, then the faster download, then the lower latency.</summary>
     public static GroupResult? Pick(IEnumerable<GroupResult> results) => results
-        .Where(r => r.Passed > 0)
+        .Where(r => r.Useful)
         .OrderByDescending(r => (double)r.Passed / Math.Max(1, r.Checks))
+        .ThenByDescending(r => r.Mbps ?? 0)
         .ThenBy(r => r.LatencyMs ?? double.MaxValue)
         .FirstOrDefault();
 
@@ -183,13 +201,17 @@ public sealed class AutoTuner(
     /// Candidate order for one group: what worked on this network before comes first, then
     /// untested techniques in library order, then those that failed here.
     /// </summary>
-    public static IReadOnlyList<Technique> Order(IReadOnlyList<Technique> candidates, IReadOnlyDictionary<string, TechniqueVerdict>? verdicts, string? preferred, string? avoid = null)
+    public static IReadOnlyList<Technique> Order(IReadOnlyList<Technique> candidates, IReadOnlyDictionary<string, TechniqueVerdict>? verdicts, string? preferred, string? avoid = null, string? group = null)
     {
         double Score(Technique t) => verdicts is not null && verdicts.TryGetValue(t.Id, out var v) ? v.Ratio : 0.5;
+        // A technique written for this group names it first in its list.
+        int Rank(Technique t) => group is not null && t.First.ToList().IndexOf(group) is >= 0 and var i ? i : int.MaxValue;
         var ordered = candidates
             .Select((t, i) => (t, i))
             .OrderByDescending(x => x.t.Id == preferred && x.t.Id != avoid)
             .ThenByDescending(x => Score(x.t))
+            .ThenByDescending(x => x.t.Id == TechniqueLibrary.AsIs)
+            .ThenBy(x => Rank(x.t))
             .ThenBy(x => x.i)
             .Select(x => x.t)
             .ToList();
@@ -205,23 +227,29 @@ public sealed class AutoTuner(
     public static Recipe With(Recipe recipe, string group, string techniqueId) => group switch
     {
         TuneGroups.Youtube => recipe with { Youtube = techniqueId },
+        TuneGroups.Video => recipe with { Video = techniqueId },
         TuneGroups.Sites => recipe with { Sites = techniqueId },
         TuneGroups.Voice => recipe with { Voice = techniqueId },
+        TuneGroups.Twitch => recipe with { Twitch = techniqueId },
         _ => throw new ArgumentOutOfRangeException(nameof(group))
     };
 
     public static string TechniqueOf(Recipe recipe, string group) => group switch
     {
         TuneGroups.Youtube => recipe.Youtube,
+        TuneGroups.Video => recipe.Video,
         TuneGroups.Sites => recipe.Sites,
         TuneGroups.Voice => recipe.Voice,
+        TuneGroups.Twitch => recipe.Twitch,
         _ => throw new ArgumentOutOfRangeException(nameof(group))
     };
 
     public static string GroupName(string group) => group switch
     {
         TuneGroups.Youtube => "YouTube",
+        TuneGroups.Video => "Видео YouTube",
         TuneGroups.Voice => "Голос Discord",
+        TuneGroups.Twitch => "Twitch",
         _ => "Сайты и Discord"
     };
 }

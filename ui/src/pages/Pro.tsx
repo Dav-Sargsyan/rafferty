@@ -39,9 +39,12 @@ export function Pro() {
 }
 
 const SLOTS: { key: keyof Recipe; label: string; hint: string; source: 'tls' | 'quic' | 'voice' | 'gameUdp'; group?: string }[] = [
-  { key: 'youtube', label: 'YouTube (TLS)', hint: 'Сайт и видео YouTube', source: 'tls', group: 'youtube' },
+  { key: 'youtube', label: 'YouTube (TLS)', hint: 'Сайт, картинки и поиск YouTube', source: 'tls', group: 'youtube' },
+  { key: 'video', label: 'Видео YouTube (TLS)', hint: 'Серверы googlevideo.com', source: 'tls', group: 'video' },
+  { key: 'youtubeQuic', label: 'QUIC для YouTube (UDP 443)', hint: 'Альт 5 выключает QUIC: видео идёт обычным путём, который Rafferty проверяет', source: 'quic' },
   { key: 'sites', label: 'Сайты и Discord (TLS, HTTP)', hint: 'Discord, свои сайты и встроенный список', source: 'tls', group: 'sites' },
-  { key: 'quic', label: 'QUIC (UDP 443)', hint: 'Быстрый протокол YouTube и Google', source: 'quic' },
+  { key: 'twitch', label: 'Twitch (TLS)', hint: 'Сайт и серверы стримов. С любым альтом QUIC для Twitch выключен', source: 'tls', group: 'twitch' },
+  { key: 'quic', label: 'QUIC для остальных сайтов (UDP 443)', hint: 'Быстрый протокол Discord и других сайтов', source: 'quic' },
   { key: 'voice', label: 'Голос Discord (UDP)', hint: 'Голосовые каналы и звонки', source: 'voice', group: 'voice' },
   { key: 'gameUdp', label: 'Игры (UDP)', hint: 'Работает при включённом режиме для игр', source: 'gameUdp' },
 ];
@@ -89,14 +92,14 @@ function Techniques() {
         <h2>Результаты на этой сети</h2>
         {tested.length === 0 ? <p className="empty">Здесь появятся результаты подбора: сколько адресов открылось с каждым приёмом.</p> : (
           <table className="data-table">
-            <thead><tr><th>Приём</th><th>YouTube</th><th>Сайты и Discord</th><th>Что делает</th></tr></thead>
+            <thead><tr><th>Приём</th><th>YouTube</th><th>Видео</th><th>Twitch</th><th>Сайты и Discord</th><th>Что делает</th></tr></thead>
             <tbody>
               {tested.map(t => (
                 <tr key={t.id}>
                   <td className="nowrap">{t.name}</td>
-                  {['youtube', 'sites'].map(g => {
+                  {['youtube', 'video', 'twitch', 'sites'].map(g => {
                     const v = t.verdicts[g];
-                    return <td key={g} className={`nowrap ${v ? (v.ratio === 1 ? 'is-ok' : v.ratio > 0 ? 'is-warn' : 'is-bad') : 'is-muted'}`}>{v ? `${v.passed}/${v.total}${v.ratio > 0 ? `, ${Math.round(v.latencyMs)} мс` : ''}` : '—'}</td>;
+                    return <td key={g} className={`nowrap ${v ? (v.ratio === 1 ? 'is-ok' : v.ratio > 0 ? 'is-warn' : 'is-bad') : 'is-muted'}`}>{v ? `${v.passed}/${v.total}${v.mbps ? `, ${v.mbps.toFixed(0)} Мбит/с` : v.ratio > 0 ? `, ${Math.round(v.latencyMs)} мс` : ''}` : '—'}</td>;
                   })}
                   <td className="is-muted">{t.about}</td>
                 </tr>
@@ -125,7 +128,7 @@ function Engine() {
       <section className="panel">
         <h2>Параметры движка</h2>
         <div className="setting">
-          <div className="setting-text"><span className="setting-label">Окно TCP для видео YouTube</span><span className="setting-hint">Сервер googlevideo.com отвечает маленькими порциями, поверх подобранного приёма YouTube. Помогает у немногих провайдеров и замедляет видео — включайте, только если без него видео не идёт.</span></div>
+          <div className="setting-text"><span className="setting-label">Окно TCP для видео YouTube</span><span className="setting-hint">Сервер googlevideo.com отвечает маленькими порциями, поверх подобранного альта для видео. Помогает у немногих провайдеров и замедляет видео — включайте, только если без него видео не идёт.</span></div>
           <Segmented label="Окно TCP" value={settings.youtubeWs} onChange={v => save({ youtubeWs: v })}
             options={[{ value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
         </div>

@@ -6,15 +6,16 @@ import { Icon, type IconName } from './Icon';
 import { Spinner } from './Controls';
 
 const ISSUES: { id: Issue; icon: IconName; title: string; hint: string }[] = [
-  { id: 'youtube', icon: 'play', title: 'YouTube не открывается или видео тормозит', hint: 'Подберу другой способ для YouTube' },
+  { id: 'youtube', icon: 'play', title: 'YouTube не открывается или видео тормозит', hint: 'Подберу альт для сайта и для видео, проверю скорость' },
   { id: 'discord', icon: 'message', title: 'Discord не загружается', hint: 'Подберу другой способ для Discord и сайтов' },
   { id: 'voice', icon: 'mic', title: 'В Discord не слышно голос', hint: 'Подберу альт, с которым голосовые серверы отвечают' },
+  { id: 'twitch', icon: 'twitch', title: 'Twitch не открывается или стрим не грузится', hint: 'Подберу альт для сайта и серверов стримов' },
   { id: 'game', icon: 'gamepad', title: 'Игра не подключается', hint: 'Включу режим для игр' },
   { id: 'site', icon: 'globe', title: 'Не открывается другой сайт', hint: 'Добавлю его и проверю' },
   { id: 'exclude', icon: 'block', title: 'Какой-то сайт сломался после включения', hint: 'Rafferty перестанет его трогать' },
 ];
 
-const GROUP_NAMES: Record<string, string> = { youtube: 'YouTube', sites: 'Discord и сайты' };
+const GROUP_NAMES: Record<string, string> = { youtube: 'YouTube', video: 'Видео YouTube', sites: 'Discord и сайты', voice: 'Голос Discord', twitch: 'Twitch' };
 
 type Step = { kind: 'choose' } | { kind: 'input'; issue: 'site' | 'exclude' } | { kind: 'working'; issue: Issue } | { kind: 'result'; issue: Issue; value?: string; result: RepairResult };
 
@@ -106,7 +107,7 @@ export function RepairSheet({ onClose, onDiagnostics }: { onClose(): void; onDia
         {step.kind === 'working' && (
           <div className="sheet-working">
             <Spinner size={22} />
-            {tune.round && (step.issue === 'youtube' || step.issue === 'discord' || step.issue === 'site' || step.issue === 'everything') ? (
+            {tune.round && (step.issue === 'youtube' || step.issue === 'discord' || step.issue === 'voice' || step.issue === 'twitch' || step.issue === 'site' || step.issue === 'everything') ? (
               <div className="working-text">
                 <p>Пробую способ {tune.round.index + 1} из {tune.round.total}.</p>
                 <ul className="working-groups">
