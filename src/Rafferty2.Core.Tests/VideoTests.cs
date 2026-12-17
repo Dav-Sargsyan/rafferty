@@ -18,6 +18,28 @@ public sealed class VideoTests
     }
 
     [Fact]
+    public void EveryVideosMainServerIsCheckedBeforeSpareOnes() =>
+        Assert.Equal(["a1", "b1", "c1", "a2"], VideoProbe.Servers([["a1", "a2"], ["b1", "b2"], ["c1", "a1"]]));
+
+    [Fact]
+    public async Task OnlyTheSecondCheckOfAVideoAltWatchesForAFreeze()
+    {
+        var watched = new List<bool>();
+        var tuner = new AutoTuner((_, _) => Task.CompletedTask, (targets, _) =>
+        {
+            watched.Add(targets.Single().Playback);
+            // The first alt opens video and then freezes.
+            var ok = watched.Count != 2;
+            HostCheck host = new("video", VideoProbe.FrontHost, [new("Загрузка", CheckOutcome.Ok, 20, null, 3_000_000, 50), new("Просмотр", ok ? CheckOutcome.Ok : CheckOutcome.Stalled, 20, null)]);
+            return Task.FromResult<IReadOnlyList<TargetReport>>([new("video", "", ok ? ServiceHealth.Working : ServiceHealth.Partial, [host])]);
+        }, Library, new AppLog(Path.Combine(Path.GetTempPath(), "rafferty-tests-" + Guid.NewGuid().ToString("N"))));
+        var candidates = Library.Candidates(TuneGroups.Video);
+        var result = await tuner.RunAsync(new TuneRequest(Library.Default, new Dictionary<string, IReadOnlyList<Technique>> { [TuneGroups.Video] = candidates }, TuneMode.Quick), new SyncProgress<TuneRound>(_ => { }), CancellationToken.None);
+        Assert.Equal([false, true, false, true], watched);
+        Assert.Equal(candidates[1].Id, result.Recipe.Video);
+    }
+
+    [Fact]
     public void PlayerFileAndServersAreReadFromThePage()
     {
         Assert.Equal("/s/player/1ba5f3ca/player_ias.vflset/en_US/base.js", VideoProbe.PlayerPath(@"a='https:\/\/www.youtube.com\/s\/player\/1ba5f3ca\/www-widgetapi.vflset'"));

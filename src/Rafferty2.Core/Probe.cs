@@ -14,7 +14,8 @@ namespace Rafferty2.Core;
 public sealed record ProbeHost(string Host, int ReadBytes = 0, bool Browser = false);
 
 /// <summary>A service as the user sees it. <see cref="Group"/> links it to a tuning group; null marks a control target.</summary>
-public sealed record ProbeTarget(string Id, string Name, IReadOnlyList<ProbeHost> Hosts, string? Group);
+/// <param name="Playback">Video only: ask for more after pauses, the way a player does. Takes about twenty seconds.</param>
+public sealed record ProbeTarget(string Id, string Name, IReadOnlyList<ProbeHost> Hosts, string? Group, bool Playback = false);
 
 public static class ProbeTargets
 {
@@ -132,7 +133,7 @@ public sealed class Probe
             ? VoiceProbe.RunAsync(options, progress, token)
             : Task.FromResult<IReadOnlyList<HostCheck>>([]);
         var video = list.Any(t => t.Id == VideoProbe.TargetId)
-            ? VideoProbe.RunAsync(Tls13Supported ? tls13 : tls12, options, progress, token)
+            ? VideoProbe.RunAsync(Tls13Supported ? tls13 : tls12, options, list.Any(t => t is { Id: VideoProbe.TargetId, Playback: true }), progress, token)
             : Task.FromResult<IReadOnlyList<HostCheck>>([]);
         var twitch = list.Any(t => t.Id == TwitchProbe.TargetId)
             ? TwitchProbe.RunAsync(Tls13Supported ? tls13 : tls12, options, progress, token)
@@ -154,7 +155,10 @@ public sealed class Probe
         return ok == hosts.Count ? ServiceHealth.Working : ok == 0 && !hosts.Any(h => h.Reached) ? ServiceHealth.Blocked : ServiceHealth.Partial;
     }
 
-    private static HttpClient CreateClient(SslProtocols protocols, ProbeOptions options)
+    /// <summary>A client that keeps its connection open between requests, like a player.</summary>
+    internal static HttpClient CreatePlayer(ProbeOptions options) => CreateClient(Tls13Supported ? SslProtocols.Tls13 : SslProtocols.Tls12, options, keep: true);
+
+    private static HttpClient CreateClient(SslProtocols protocols, ProbeOptions options, bool keep = false)
     {
         var handler = new SocketsHttpHandler
         {
@@ -162,7 +166,7 @@ public sealed class Probe
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.None,
             ConnectTimeout = options.Handshake,
-            PooledConnectionLifetime = TimeSpan.Zero,
+            PooledConnectionLifetime = keep ? Timeout.InfiniteTimeSpan : TimeSpan.Zero,
             ConnectCallback = (context, token) => ConnectAsync(context.DnsEndPoint, protocols, token),
         };
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
@@ -198,10 +202,10 @@ public sealed class Probe
         DownloadAsync(client, protocol, new HttpRequestMessage(host.ReadBytes > 0 ? HttpMethod.Get : HttpMethod.Head, $"https://{host.Host}/"), host.ReadBytes, options, token);
 
     /// <summary>Sends a request and reads up to <paramref name="limit"/> bytes of the answer, copying them to <paramref name="sink"/>.</summary>
-    internal static async Task<ProtocolCheck> DownloadAsync(HttpClient client, string protocol, HttpRequestMessage message, int limit, ProbeOptions options, CancellationToken token, Stream? sink = null)
+    internal static async Task<ProtocolCheck> DownloadAsync(HttpClient client, string protocol, HttpRequestMessage message, int limit, ProbeOptions options, CancellationToken token, Stream? sink = null, bool keep = false)
     {
         using var request = message;
-        request.Headers.ConnectionClose = true;
+        if (!keep) request.Headers.ConnectionClose = true;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         cts.CancelAfter(options.Handshake);
         var timer = Stopwatch.StartNew();

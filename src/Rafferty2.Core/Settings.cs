@@ -36,6 +36,12 @@ public sealed record AppSettings
     public IpSetMode IpSet { get; init; } = IpSetMode.None;
     public YoutubeWsMode YoutubeWs { get; init; } = YoutubeWsMode.Off;
 
+    /// <summary>Resets video connections that stopped answering, so the browser opens new ones at once.</summary>
+    public bool ReviveVideo { get; init; } = true;
+
+    /// <summary>Which set of suggested sites was already put into the user's list; see <see cref="Lists.Suggested"/>.</summary>
+    public int SuggestedSites { get; init; }
+
     public AppSettings Normalize() => this with
     {
         GameTcpPorts = PortRanges.Normalize(GameTcpPorts) ?? "1024-65535",

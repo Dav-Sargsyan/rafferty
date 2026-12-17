@@ -34,6 +34,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* Only the page inside the window scrolls. Without this a focused control could push the title bar out of sight. */
+html { overflow: clip; }
 
 body {
   background: var(--ink);
@@ -98,7 +100,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .window-controls button:hover { background: var(--surface); color: var(--text); }
 .window-controls button.is-close:hover { background: #c42b1c; color: #fff; }
 
-.content { overflow: auto; padding: 28px 32px 40px; scrollbar-gutter: stable; }
+.content { position: relative; overflow: auto; padding: 28px 32px 40px; scrollbar-gutter: stable; }
 .content::-webkit-scrollbar, .sheet::-webkit-scrollbar { width: 10px; }
 .content::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 3px solid var(--ink); }
 
@@ -170,7 +172,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 .inline-form { display: flex; gap: 8px; margin: 12px 0; }
 
-.toggle-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line-soft); cursor: pointer; }
+.toggle-row { position: relative; display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line-soft); cursor: pointer; }
 .panel > h2 + .toggle-row, .panel > .toggle-row:first-child { border-top: 0; }
 .toggle-row.is-disabled { opacity: 0.5; cursor: default; }
 .toggle-text { flex: 1; display: grid; gap: 2px; }

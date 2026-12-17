@@ -183,9 +183,27 @@ public sealed class Engine : IAsyncDisposable
         return false;
     }
 
+    /// <summary>What our own Lua functions report while the engine runs, in plain words.</summary>
+    internal static string? Explain(string line) => line.Trim().Split(' ') switch
+    {
+        ["@rafferty", "revive", "stalled", var host, var turn] => $"Видео зависло посреди просмотра, соединение открыто заново: {host}, способ {turn}.",
+        ["@rafferty", "revive", "silent", var host, var turn] => $"Видеосервер не ответил, пробуем иначе: {host}, способ {turn}.",
+        _ => null,
+    };
+
+    /// <summary>Lines the engine prints at every start. They say nothing about a problem.</summary>
+    internal static bool IsRoutine(string line) => Routine.Any(start => line.StartsWith(start, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string[] Routine = ["Loading ", "Loaded ", "LUA v", "JIT:", "github version", "we have ", "windivert initialized"];
+
     private void OnEngineLine(string? line, TaskCompletionSource ready)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
+        if (Explain(line) is { } news)
+        {
+            _log.Info(news);
+            return;
+        }
         _log.Engine(line);
         if (line.Contains("error", StringComparison.OrdinalIgnoreCase) || line.Contains("invalid", StringComparison.OrdinalIgnoreCase))
             _lastEngineError = line.Trim();

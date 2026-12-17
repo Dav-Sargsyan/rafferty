@@ -137,10 +137,13 @@ public static class VoiceProbe
             await SendAllAsync().ConfigureAwait(false);
             // UDP may lose a packet: ask once more halfway through.
             _ = Task.Delay(timeout / 2, cts.Token).ContinueWith(_ => SendAllAsync(), cts.Token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
-            var buffer = new byte[512];
+            var buffer = new byte[2048];
             while (true)
             {
-                var received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cts.Token).ConfigureAwait(false);
+                SocketReceiveFromResult received;
+                try { received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cts.Token).ConfigureAwait(false); }
+                // Something else arrived, or one of the ports refused: the answer may still come.
+                catch (SocketException ex) when (ex.SocketErrorCode is SocketError.MessageSize or SocketError.ConnectionReset) { continue; }
                 if (IsDiscoveryReply(buffer.AsSpan(0, received.ReceivedBytes), ssrc))
                     return new("UDP", CheckOutcome.Ok, timer.Elapsed.TotalMilliseconds, "Голосовой сервер ответил");
             }

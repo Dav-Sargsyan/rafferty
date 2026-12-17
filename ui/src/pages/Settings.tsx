@@ -36,7 +36,7 @@ export function Settings() {
 
       <section className="panel">
         <h2>Сам следит и чинит</h2>
-        <Toggle label="Проверять работу каждые 10 минут" hint="Если YouTube или Discord перестанут открываться, Rafferty сам подберёт новый способ."
+        <Toggle label="Проверять работу каждые 10 минут" hint="Если YouTube, Discord или Twitch перестанут открываться, Rafferty сам подберёт новый альт. Проверка длится около секунды и компьютер не нагружает."
           checked={settings.watchdog} onChange={v => save({ watchdog: v })} />
         <Toggle label="Настраиваться в новой сети" hint="Дома, на работе и в кафе провайдеры режут по-разному. Rafferty запоминает каждую сеть."
           checked={settings.autoTuneOnNewNetwork} onChange={v => save({ autoTuneOnNewNetwork: v })} />
@@ -49,7 +49,7 @@ export function Settings() {
           checked={settings.gameFilter !== 'off'} onChange={v => save({ gameFilter: v ? 'all' : 'off' })} />
       </section>
 
-      <SiteList id="my-sites" title="Мои сайты" hint="Сайты, которые тоже нужно открывать через Rafferty. YouTube и Discord уже есть — их добавлять не нужно."
+      <SiteList id="my-sites" title="Мои сайты" hint="Сайты, которые тоже нужно открывать через Rafferty. YouTube, Discord и Twitch добавлять не нужно. Новые видео в ленте TikTok скрывает для России сам TikTok: обход на это не влияет."
         placeholder="Добавить сайт, например rutracker.org" empty="Пока пусто. Добавьте сайт, который не открывается." />
       <SiteList id="my-exclude" title="Не трогать" hint="Сайты, которые Rafferty пропускает как есть. Сюда стоит добавить банк или игру с античитом, если они начали капризничать."
         placeholder="Добавить сайт, например online.sberbank.ru" empty="Пусто — Rafferty не трогает ваши сайты сверх встроенного списка." />

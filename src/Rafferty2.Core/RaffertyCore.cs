@@ -85,7 +85,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         _builder = CommandBuilder.For(Library, paths);
         Engine = new Engine(paths, Log);
         _tuner = new AutoTuner(
-            (recipe, token) => Engine.StartAsync(recipe, _builder.Build(recipe, _settings), token),
+            (recipe, token) => Engine.StartAsync(recipe, _builder.Build(recipe, _settings, tuning: true), token),
             (targets, token) => _probe.RunAsync(targets, null, token, ProbeOptions.Tuning),
             Library, Log);
         Checks = new SystemChecks(paths);
@@ -119,6 +119,13 @@ public sealed class RaffertyCore : IAsyncDisposable
         _state = _stateStore.Load().Upgrade();
         _networkId = NetworkId.Current();
         await _installer.EnsureAsync(_settings).ConfigureAwait(false);
+        if (_settings.SuggestedSites < Core.Lists.SuggestedVersion)
+        {
+            foreach (var site in Core.Lists.Suggested)
+                if (!Lists.Contains(Core.Lists.MyExclude, site)) await Lists.AddAsync(Core.Lists.MySites, site).ConfigureAwait(false);
+            _settings = _settings with { SuggestedSites = Core.Lists.SuggestedVersion };
+            await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
+        }
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         _watchdog.Change(WatchdogPeriod, WatchdogPeriod);
 #if !DEBUG
@@ -279,10 +286,11 @@ public sealed class RaffertyCore : IAsyncDisposable
         $"{AutoTuner.GroupName(b.Key)} — {(b.Value is null ? "не открывается" : b.Value.State == TuneStepState.Passed ? "работает" : b.Value.Mbps is { } mbps ? $"медленно, {mbps:0.0} Мбит/с" : $"{b.Value.Passed} из {b.Value.Checks}")}"));
 
     /// <summary>Checks every service, plus addresses typed by the user.</summary>
-    public Task<IReadOnlyList<TargetReport>> RunChecksAsync(IReadOnlyList<string>? customHosts = null, CancellationToken token = default)
+    /// <param name="playback">Also watch the video servers for twenty seconds; used for the report.</param>
+    public Task<IReadOnlyList<TargetReport>> RunChecksAsync(IReadOnlyList<string>? customHosts = null, CancellationToken token = default, bool playback = false)
     {
         if (_checkQueue.Running.Count > 0) return Task.FromResult(_lastReports ?? []);
-        var targets = ProbeTargets.All.ToList();
+        var targets = ProbeTargets.All.Select(t => t.Id == VideoProbe.TargetId ? t with { Playback = playback } : t).ToList();
         var custom = (customHosts ?? []).Select(h => h.Trim()).Where(Core.Lists.IsDomain).Select(Core.Lists.NormalizeDomain)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(10).Select(h => new ProbeHost(h, 64 * 1024)).ToArray();
         if (custom.Length > 0) targets.Add(new ProbeTarget("custom", "Свои сайты", custom, null));
@@ -334,7 +342,7 @@ public sealed class RaffertyCore : IAsyncDisposable
 
         var engineChanged = previous.GameFilter != _settings.GameFilter || previous.GameTcpPorts != _settings.GameTcpPorts
             || previous.GameUdpPorts != _settings.GameUdpPorts || previous.IpSet != _settings.IpSet || previous.YoutubeWs != _settings.YoutubeWs
-            || previous.ManualRecipe != _settings.ManualRecipe;
+            || previous.ReviveVideo != _settings.ReviveVideo || previous.ManualRecipe != _settings.ManualRecipe;
         if (previous.IpSet != _settings.IpSet) await _installer.ApplyAsync(_settings).ConfigureAwait(false);
         if (engineChanged) await RestartIfRunningAsync("Настройки применены.").ConfigureAwait(false);
         Publish();
@@ -387,7 +395,10 @@ public sealed class RaffertyCore : IAsyncDisposable
                         // The site and the video are tuned apart; keep the alt of the half that is fine.
                         string[] both = [TuneGroups.Youtube, TuneGroups.Video];
                         var failing = both.Where(g => _lastReports?.FirstOrDefault(r => r.Id == ProbeTargets.ForGroup(g).Id)?.Health != ServiceHealth.Working).ToArray();
-                        return ExplainYoutube(await TuneCoreAsync(TuneMode.Quick, both, failing.Length > 0 ? failing : both, null).ConfigureAwait(false));
+                        var explained = ExplainYoutube(await TuneCoreAsync(TuneMode.Quick, both, failing.Length > 0 ? failing : both, null).ConfigureAwait(false));
+                        if (explained.Kind != "stalls") return explained;
+                        await ApplyRecipeAsync(Recipe() with { YoutubeQuic = "quic-heavy" }).ConfigureAwait(false);
+                        return new("info", "Видео начинается, но дальше часть серверов YouTube перестаёт отвечать. Включил для видео ещё и QUIC — проверить его сам Rafferty не может. Полностью закройте браузер, откройте видео и посмотрите хотя бы минуту.", AskFeedback: true);
                     }
                     var group = issue switch { "voice" => TuneGroups.Voice, "twitch" => TuneGroups.Twitch, _ => TuneGroups.Sites };
                     return Explain(await TuneCoreAsync(TuneMode.Quick, [group], [group], null).ConfigureAwait(false), group);
@@ -464,7 +475,10 @@ public sealed class RaffertyCore : IAsyncDisposable
             return new("success", $"YouTube открывается, видео загружается{(video.Mbps is { } fast ? $" со скоростью {fast:0} Мбит/с" : "")}. Перезапустите браузер: он может держать старые соединения.");
         if (video is null)
             return new("error", "Видео YouTube не загружается ни с одним альтом. Сохраните отчёт в «Диагностике» и отправьте его разработчику.");
-        if (video.State != TuneStepState.Passed && video.Mbps is { } slow)
+        // Every fast alt starts the video and then loses it: what is left is the other protocol, which can only be judged by eye.
+        if (video.State != TuneStepState.Passed && video.Mbps >= VideoProbe.MinMbps && Recipe().YoutubeQuic == TechniqueLibrary.QuicOff)
+            return new("stalls", "Видео начинается, но дальше часть серверов перестаёт отвечать.");
+        if (video.State != TuneStepState.Passed && video.Mbps is < VideoProbe.MinMbps and var slow)
             return new("warning", $"Видео загружается медленно: {slow:0.0} Мбит/с. Это самый быстрый из проверенных альтов — {Library.Tls(video.TechniqueId).Name}.");
         return new("warning", $"YouTube открывается частично: {Describe(result)}. Это лучший вариант на вашей сети.");
     }
@@ -610,10 +624,10 @@ public sealed class RaffertyCore : IAsyncDisposable
         text.AppendLine($"Сеть: {_networkId}, движок: {Engine.Status.State}{(Engine.Status.Error is { } error ? $" ({error})" : "")}");
         var recipe = Recipe();
         text.AppendLine($"Способы ({(_settings.ManualRecipe is null ? "автоматически" : "вручную")}): YouTube — {Library.Tls(recipe.Youtube).Name}, видео — {Library.Tls(recipe.Video).Name}, QUIC YouTube — {Library.Quic(recipe.YoutubeQuic).Name}, Twitch — {Library.Tls(recipe.Twitch).Name}, сайты — {Library.Tls(recipe.Sites).Name}, QUIC — {Library.Quic(recipe.Quic).Name}, голос — {Library.Voice(recipe.Voice).Name}, игры — {Library.GameUdp(recipe.GameUdp).Name}");
-        text.AppendLine($"Настройки: игры {_settings.GameFilter}, подсети {_settings.IpSet}, окно TCP для видео {_settings.YoutubeWs}, сторож {_settings.Watchdog}");
+        text.AppendLine($"Настройки: игры {_settings.GameFilter}, подсети {_settings.IpSet}, окно TCP для видео {_settings.YoutubeWs}, оживление видео {_settings.ReviveVideo}, сторож {_settings.Watchdog}");
         text.AppendLine();
         text.AppendLine("Проверка сайтов:");
-        foreach (var report in await RunChecksAsync().ConfigureAwait(false))
+        foreach (var report in await RunChecksAsync(playback: true).ConfigureAwait(false))
         {
             text.AppendLine($"  {report.Name}: {report.Health}");
             foreach (var host in report.Hosts)
@@ -634,7 +648,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         }
         text.AppendLine();
         text.AppendLine("Журнал:");
-        foreach (var line in Log.Snapshot().TakeLast(400))
+        foreach (var line in Log.Snapshot().Where(l => l.Level != LogLevel.Engine || !Engine.IsRoutine(l.Text)).TakeLast(400))
             text.AppendLine($"  {line.Time:HH:mm:ss} [{line.Level}] {line.Text}");
 
         var folder = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);

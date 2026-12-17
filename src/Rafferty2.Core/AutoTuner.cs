@@ -87,7 +87,7 @@ public sealed class AutoTuner(
                 progress.Report(new(index, total, TuneStepState.Testing,
                     testing.Select(g => new GroupResult(g, TechniqueOf(recipe, g), TuneStepState.Testing, 0, 0, null, null)).ToArray(), null));
 
-                var round = await RunRoundAsync(index, total, recipe, testing, request, token).ConfigureAwait(false);
+                var round = await RunRoundAsync(index, total, recipe, testing, confirming, request, token).ConfigureAwait(false);
                 rounds.Add(round);
                 progress.Report(round);
                 foreach (var result in round.Groups)
@@ -124,7 +124,7 @@ public sealed class AutoTuner(
         return Finish(request, results, rounds, cancelled: false);
     }
 
-    private async Task<TuneRound> RunRoundAsync(int index, int total, Recipe recipe, string[] testing, TuneRequest request, CancellationToken token)
+    private async Task<TuneRound> RunRoundAsync(int index, int total, Recipe recipe, string[] testing, IReadOnlySet<string> confirming, TuneRequest request, CancellationToken token)
     {
         try
         {
@@ -141,6 +141,8 @@ public sealed class AutoTuner(
         var targets = testing.Select(g =>
         {
             var target = ProbeTargets.ForGroup(g);
+            // The second check of a video alt lasts as long as it takes a frozen connection to show itself.
+            if (g == TuneGroups.Video && confirming.Contains(g)) return target with { Playback = true };
             return g == TuneGroups.Sites && request.ExtraSiteHosts is { Count: > 0 } extra
                 ? target with { Hosts = target.Hosts.Concat(extra).ToArray() }
                 : target;

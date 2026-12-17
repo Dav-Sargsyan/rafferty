@@ -50,6 +50,8 @@ export interface Settings {
   gameUdpPorts: string;
   ipSet: IpSetMode;
   youtubeWs: YoutubeWsMode;
+  reviveVideo: boolean;
+  suggestedSites: number;
 }
 
 export interface ProtocolCheck {

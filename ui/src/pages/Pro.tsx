@@ -133,6 +133,11 @@ function Engine() {
             options={[{ value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
         </div>
         <div className="setting">
+          <div className="setting-text"><span className="setting-label">Оживлять зависшее видео</span><span className="setting-hint">Если видеосервер YouTube перестал отвечать, соединение сбрасывается и браузер сразу открывает новое. Серверу, который не ответил вовсе, достаётся другой альт.</span></div>
+          <Segmented label="Оживлять зависшее видео" value={settings.reviveVideo ? 'on' : 'off'} onChange={v => save({ reviveVideo: v === 'on' })}
+            options={[{ value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
+        </div>
+        <div className="setting">
           <div className="setting-text"><span className="setting-label">Адреса без домена</span><span className="setting-hint">Обрабатывать соединения по IP: по встроенному списку подсетей или все подряд.</span></div>
           <Segmented label="Адреса" value={settings.ipSet} onChange={v => save({ ipSet: v })}
             options={[{ value: 'none', label: 'Только домены' }, { value: 'loaded', label: 'Список подсетей' }, { value: 'any', label: 'Все адреса' }]} />

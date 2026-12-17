@@ -42,9 +42,39 @@ public sealed class CommandBuilderTests
         var args = Builder.Build(Library.Default with { Youtube = "overlap", Video = "twin-reverse" }, new AppSettings { YoutubeWs = window });
         var video = ProfileArgs(args, "YoutubeVideo");
         Assert.Contains("--hostlist-domains=googlevideo.com", video);
-        Assert.Contains(video, a => a.StartsWith("--lua-desync=twin:", StringComparison.Ordinal));
+        var own = Library.Tls("twin-reverse").Tls.Select(CommandBuilder.ZeroIpId).ToArray();
+        Assert.Equal(own.Select(c => $"--lua-desync={CommandBuilder.Turn(1, c)}"), video.Where(a => a.StartsWith("--lua-desync=turn:n=1:", StringComparison.Ordinal)));
         Assert.DoesNotContain(video, a => a.Contains("multisplit", StringComparison.Ordinal));
+        var tuning = ProfileArgs(Builder.Build(Library.Default with { Youtube = "overlap", Video = "twin-reverse" }, new AppSettings { YoutubeWs = window }, tuning: true), "YoutubeVideo");
+        Assert.Equal(own.Select(c => $"--lua-desync={c}"), tuning.Where(a => a.StartsWith("--lua-desync=", StringComparison.Ordinal) && !a.Contains("wssize", StringComparison.Ordinal)));
         Assert.Equal(window == YoutubeWsMode.On, video.Any(a => a.Contains("wssize", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void EngineNewsIsPlainAndStartupNoiseStaysOutOfReports()
+    {
+        Assert.Contains("rr1.googlevideo.com", Engine.Explain("@rafferty revive stalled rr1.googlevideo.com 2"));
+        Assert.Null(Engine.Explain("windivert send error. win32 code 5"));
+        Assert.True(Engine.IsRoutine("Loading hostlist /cygdrive/c/x.txt"));
+        Assert.False(Engine.IsRoutine("windivert send error. win32 code 5"));
+    }
+
+    [Fact]
+    public void FrozenVideoServersGetOtherAltsInTurn()
+    {
+        foreach (var alt in Library.Candidates(TuneGroups.Video))
+        {
+            var video = ProfileArgs(Builder.Build(Library.Default with { Video = alt.Id }, new AppSettings()), "YoutubeVideo").ToList();
+            var revive = video.IndexOf("--lua-desync=revive:turns=4");
+            Assert.True(revive > 0);
+            Assert.Equal("--payload=all", video[revive - 1]);
+            Assert.Equal("--payload=tls_client_hello", video[revive + 1]);
+            var turns = video.Skip(revive + 2).ToArray();
+            Assert.All(turns, a => Assert.Matches("^--lua-desync=turn:n=[1-4]:run=[a-z_]+(:|$)", a));
+            // Every turn is a different way in.
+            Assert.Equal(4, turns.GroupBy(a => a[18..25]).Select(g => string.Join('|', g.Select(a => a[25..]))).Distinct().Count());
+        }
+        Assert.DoesNotContain(Builder.Build(Library.Default, new AppSettings { ReviveVideo = false }), a => a.Contains("revive", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -53,8 +83,8 @@ public sealed class CommandBuilderTests
         var args = Builder.Build(Library.Default, new AppSettings());
         var youtube = ProfileArgs(args, "YoutubeQuic");
         Assert.Contains(@"--hostlist=C:\data\lists\youtube.txt", youtube);
-        Assert.Contains("--lua-desync=drop", youtube);
-        Assert.DoesNotContain("--lua-desync=drop", ProfileArgs(args, "Quic"));
+        Assert.Contains("--lua-desync=refuse", youtube);
+        Assert.DoesNotContain("--lua-desync=refuse", ProfileArgs(args, "Quic"));
     }
 
     [Theory]

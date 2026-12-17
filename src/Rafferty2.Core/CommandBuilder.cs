@@ -18,7 +18,12 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
 
     public TechniqueLibrary Library => library;
 
-    public IReadOnlyList<string> Build(Recipe recipe, AppSettings settings)
+    /// <summary>Other ways in for a video server that does not answer with the chosen alt, each built on a different idea.</summary>
+    private static readonly string[] SpareVideo = ["twin-reverse", "scatter", "twin-md5", "twin"];
+    private const int SpareTurns = 3;
+
+    /// <param name="tuning">While tuning every alt is judged on its own, so frozen connections are not helped along.</param>
+    public IReadOnlyList<string> Build(Recipe recipe, AppSettings settings, bool tuning = false)
     {
         var youtube = library.Tls(recipe.Youtube);
         var video = library.Tls(recipe.Video);
@@ -63,8 +68,19 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
             args.AddRange(["--payload=all", "--in-range=-s1", "--lua-desync=wssize_first_retry", "--lua-desync=wssize_compensate",
                 "--in-range=x", "--lua-desync=wssize:wsize=1:scale=1"]);
         args.AddRange(Calls(video.Pre.Select(ZeroIpId)));
-        args.Add("--payload=tls_client_hello");
-        args.AddRange(Calls(video.Tls.Select(ZeroIpId)));
+        if (settings.ReviveVideo && !tuning)
+        {
+            var turns = new[] { video }.Concat(SpareVideo.Where(id => id != video.Id).Take(SpareTurns).Select(library.Tls)).ToArray();
+            args.Add("--payload=all");
+            args.Add($"--lua-desync=revive:turns={turns.Length}");
+            args.Add("--payload=tls_client_hello");
+            args.AddRange(Calls(turns.SelectMany((t, i) => t.Tls.Select(c => Turn(i + 1, ZeroIpId(c))))));
+        }
+        else
+        {
+            args.Add("--payload=tls_client_hello");
+            args.AddRange(Calls(video.Tls.Select(ZeroIpId)));
+        }
 
         Profile(args, "YoutubeQuic", ["--filter-udp=443", $"--hostlist={List(ListFiles.Youtube)}"]);
         args.Add("--payload=quic_initial");
@@ -171,6 +187,9 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
     }
 
     private static IEnumerable<string> Calls(IEnumerable<string> calls) => calls.Select(c => $"--lua-desync={c}");
+
+    /// <summary>Wraps a call so that it runs only on its turn; see "revive" in rafferty-desync.lua.</summary>
+    internal static string Turn(int number, string call) => $"turn:n={number}:run={call}";
 
     /// <summary>YouTube's servers accept zeroed IP ids, which makes injected packets harder to tell apart.</summary>
     internal static string ZeroIpId(string call) => call.Contains("ip_id=", StringComparison.Ordinal) ? call : call + ":ip_id=zero";

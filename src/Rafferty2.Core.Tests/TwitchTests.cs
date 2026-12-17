@@ -24,7 +24,7 @@ public sealed class TwitchTests
     {
         var args = Builder.Build(Library.Default with { Twitch = "twitch-twin" }, new AppSettings());
         Assert.Contains(Profile(args, "Twitch"), a => a.StartsWith("--lua-desync=twin:host=www.amazon.com", StringComparison.Ordinal));
-        Assert.Contains("--lua-desync=drop", Profile(args, "TwitchQuic"));
+        Assert.Contains("--lua-desync=refuse", Profile(args, "TwitchQuic"));
         Assert.Contains(@"--hostlist=C:\data\lists\twitch.txt", Profile(args, "Twitch"));
     }
 

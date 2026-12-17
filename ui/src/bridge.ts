@@ -101,17 +101,17 @@ function createMockApi(): Api {
   const settings: Settings = {
     manualRecipe: null, connectOnLaunch: true, startWithWindows: false, startMinimized: false, closeToTray: true,
     notifications: true, autoTuneOnNewNetwork: true, restartOnCrash: true, autoUpdate: true, watchdog: true, gameFilter: 'off',
-    gameTcpPorts: '1024-65535', gameUdpPorts: '1024-65535', ipSet: 'none', youtubeWs: 'off',
+    gameTcpPorts: '1024-65535', gameUdpPorts: '1024-65535', ipSet: 'none', youtubeWs: 'off', reviveVideo: true, suggestedSites: 1,
   };
   const recipe: Recipe = { youtube: 'overlap', sites: 'overlap', quic: 'quic-decoy', voice: 'voice-standard', gameUdp: 'game-standard', video: 'twin', youtubeQuic: 'quic-off', twitch: 'as-is' };
   const snap: Snapshot = {
     engine: { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null },
     settings, networkId: '3fa1c09e7d21', recipe, manual: false, activity: null, tuning: false, checking: false, checkingTargets: [],
     isAdministrator: params.get('admin') !== '0', lastReports: null, lastCheckedAt: null, tunedAt: null,
-    update: params.get('update') ? { state: 'ready', version: '2.0.4', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
+    update: params.get('update') ? { state: 'ready', version: '2.0.5', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
   };
   const lists: ListInfo[] = [
-    { id: 'my-sites', title: 'Мои сайты', description: 'Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.', editable: true, entries: 2, content: 'rutracker.org\nlinkedin.com' },
+    { id: 'my-sites', title: 'Мои сайты', description: 'Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.', editable: true, entries: 3, content: 'instagram.com\ntiktok.com\nrutracker.org' },
     { id: 'my-exclude', title: 'Не трогать', description: 'Сайты, которые Rafferty пропускает как есть: банки, госуслуги, игры с античитом.', editable: true, entries: 1, content: 'sberbank.ru' },
     { id: 'my-ip-exclude', title: 'Не трогать (IP)', description: 'Адреса и подсети, которые обход пропускает без изменений.', editable: true, entries: 0, content: '' },
     { id: 'sites', title: 'Встроенный список сайтов', description: 'Discord и другие заблокированные сервисы.', editable: false, entries: 74, content: null },

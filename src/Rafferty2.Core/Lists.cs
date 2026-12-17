@@ -12,12 +12,16 @@ public sealed partial class Lists(AppPaths paths, AppLog log)
     public const string MyExclude = "my-exclude";
     public const string MyIpExclude = "my-ip-exclude";
 
+    /// <summary>Put into "Мои сайты" once; after that the list belongs to the user. Their media servers are in the built-in list.</summary>
+    public static readonly IReadOnlyList<string> Suggested = ["instagram.com", "tiktok.com"];
+    public const int SuggestedVersion = 1;
+
     private static readonly (string Id, string File, string Title, string Description, bool Editable)[] Known =
     [
         (MySites, ListFiles.MySites, "Мои сайты", "Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.", true),
         (MyExclude, ListFiles.MyExclude, "Не трогать", "Сайты, которые Rafferty пропускает как есть: банки, госуслуги, игры с античитом.", true),
         (MyIpExclude, ListFiles.MyIpExclude, "Не трогать (IP)", "Адреса и подсети, которые обход пропускает без изменений.", true),
-        ("sites", ListFiles.Sites, "Встроенный список сайтов", "Discord и другие заблокированные сервисы.", false),
+        ("sites", ListFiles.Sites, "Встроенный список сайтов", "Discord, медиасерверы Instagram и TikTok и другие сервисы.", false),
         ("youtube", ListFiles.Youtube, "Встроенный список YouTube", "Домены YouTube и Google, которые обрабатываются отдельно.", false),
         ("twitch", ListFiles.Twitch, "Встроенный список Twitch", "Сайт Twitch и серверы стримов.", false),
         ("exclude", ListFiles.Exclude, "Встроенные исключения", "Сервисы, которые ломаются от обхода.", false),
