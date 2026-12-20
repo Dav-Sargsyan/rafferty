@@ -42,8 +42,16 @@ public sealed record AppSettings
     /// <summary>Which set of suggested sites was already put into the user's list; see <see cref="Lists.Suggested"/>.</summary>
     public int SuggestedSites { get; init; }
 
+    /// <summary>Carries Telegram Desktop through Rafferty; see <see cref="TelegramProxy"/>.</summary>
+    public bool Telegram { get; init; }
+
+    /// <summary>Both are written into Telegram when the user connects it, so they must stay the same.</summary>
+    public int TelegramPort { get; init; }
+    public string TelegramSecret { get; init; } = "";
+
     public AppSettings Normalize() => this with
     {
+        Telegram = Telegram && TelegramPort is > 0 and <= 65535 && TelegramSecret.Length == 32 && TelegramSecret.All(char.IsAsciiHexDigit),
         GameTcpPorts = PortRanges.Normalize(GameTcpPorts) ?? "1024-65535",
         GameUdpPorts = PortRanges.Normalize(GameUdpPorts) ?? "1024-65535",
         YoutubeWs = YoutubeWs == YoutubeWsMode.On ? YoutubeWsMode.On : YoutubeWsMode.Off,

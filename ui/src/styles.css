@@ -330,6 +330,17 @@ ul { list-style: none; margin: 0; padding: 0; }
 .service.is-bad .service-icon { color: var(--bad); }
 .service.is-warn .service-icon { color: var(--lamp); }
 
+.telegram { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; }
+.telegram-text { flex: 1; min-width: 0; }
+.telegram-head { display: flex; align-items: center; gap: 14px; font-size: var(--step-1); }
+.telegram-head strong { font-weight: 600; }
+.telegram-state { display: inline-flex; align-items: center; gap: 8px; font-size: var(--step-0); }
+.telegram-detail { color: var(--faint); font-size: var(--step--1); margin-top: 3px; }
+.telegram-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.telegram.is-ok .service-icon { color: var(--ok); }
+.telegram.is-bad .service-icon { color: var(--bad); }
+.telegram.is-warn .service-icon, .telegram.is-busy .service-icon { color: var(--lamp); }
+
 .update-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px 10px 20px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); color: var(--muted); }
 .home-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: var(--faint); font-size: var(--step--1); }
 

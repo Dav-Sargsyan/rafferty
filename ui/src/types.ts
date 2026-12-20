@@ -11,7 +11,7 @@ export type Severity = 'ok' | 'info' | 'warning' | 'problem';
 export type LogLevel = 'info' | 'success' | 'warning' | 'error' | 'engine';
 export type NoticeKind = 'info' | 'success' | 'warning' | 'error';
 export type Activity = 'tuning' | 'repair' | 'selftest';
-export type Issue = 'youtube' | 'discord' | 'voice' | 'twitch' | 'game' | 'site' | 'exclude' | 'everything';
+export type Issue = 'youtube' | 'discord' | 'voice' | 'twitch' | 'telegram' | 'game' | 'site' | 'exclude' | 'everything';
 
 export interface Recipe {
   youtube: string;
@@ -52,6 +52,9 @@ export interface Settings {
   youtubeWs: YoutubeWsMode;
   reviveVideo: boolean;
   suggestedSites: number;
+  telegram: boolean;
+  telegramPort: number;
+  telegramSecret: string;
 }
 
 export interface ProtocolCheck {
@@ -98,6 +101,15 @@ export interface Snapshot {
   lastCheckedAt: string | null;
   tunedAt: string | null;
   update: UpdateInfo;
+  telegram: TelegramStatus;
+}
+
+/** Telegram Desktop's own way through Rafferty; works with the bypass off too. */
+export interface TelegramStatus {
+  listening: boolean;
+  /** Connections Telegram keeps open right now; only "none or some" is kept up to date. */
+  clients: number;
+  problem: string | null;
 }
 
 export interface UpdateInfo {
@@ -215,6 +227,9 @@ export interface Api {
   removeFromList(id: string, value: string): Promise<boolean>;
   repair(issue: Issue, value?: string): Promise<RepairResult>;
   stepTechnique(group: string, delta: number): Promise<void>;
+  /** Turns the proxy on and opens Telegram with the offer to use it; returns the link. */
+  connectTelegram(): Promise<string>;
+  disconnectTelegram(): Promise<void>;
   checkUpdate(): Promise<void>;
   installUpdate(): Promise<void>;
   selfTest(): Promise<SelfTestResult[]>;

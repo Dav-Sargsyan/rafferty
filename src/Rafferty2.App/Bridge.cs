@@ -102,6 +102,12 @@ internal sealed class Bridge
                     ? r.Deserialize<Recipe>(Json) : null;
                 await _core.SetManualRecipeAsync(recipe is null ? null : _core.Library.Repair(recipe));
                 return null;
+            case "connectTelegram":
+                var link = await _core.ConnectTelegramAsync();
+                // Through Explorer, so Telegram does not inherit the administrator rights of Rafferty.
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{link}\"") { UseShellExecute = true });
+                return link;
+            case "disconnectTelegram": await _core.DisconnectTelegramAsync(); return null;
             case "checkUpdate": await _core.Updater.CheckAsync(); return null;
             case "installUpdate": _app.RestartForUpdate(); return null;
             case "getLists": return _core.Lists.All(includeContent: true);

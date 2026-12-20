@@ -49,7 +49,7 @@ export function Settings() {
           checked={settings.gameFilter !== 'off'} onChange={v => save({ gameFilter: v ? 'all' : 'off' })} />
       </section>
 
-      <SiteList id="my-sites" title="Мои сайты" hint="Сайты, которые тоже нужно открывать через Rafferty. YouTube, Discord и Twitch добавлять не нужно. Новые видео в ленте TikTok скрывает для России сам TikTok: обход на это не влияет."
+      <SiteList id="my-sites" title="Мои сайты" hint="Сайты, которые тоже нужно открывать через Rafferty. YouTube, Discord, Twitch и Telegram добавлять не нужно. Новые видео в ленте TikTok скрывает для России сам TikTok: обход на это не влияет."
         placeholder="Добавить сайт, например rutracker.org" empty="Пока пусто. Добавьте сайт, который не открывается." />
       <SiteList id="my-exclude" title="Не трогать" hint="Сайты, которые Rafferty пропускает как есть. Сюда стоит добавить банк или игру с античитом, если они начали капризничать."
         placeholder="Добавить сайт, например online.sberbank.ru" empty="Пусто — Rafferty не трогает ваши сайты сверх встроенного списка." />

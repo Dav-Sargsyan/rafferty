@@ -34,7 +34,7 @@ function describe(s: Snapshot, reports: TargetReport[] | null): Status {
     const only = SERVICES.filter(x => s.checkingTargets.includes(x.id));
     return { lamp: 'lit', title: 'Обход включён', text: only.length > 0 && only.length < SERVICES.length ? `Проверяю: ${only.map(x => x.name).join(', ')}…` : 'Проверяю, всё ли открывается…' };
   }
-  const broken = reports.filter(r => r.id !== 'internet' && r.health !== 'working');
+  const broken = reports.filter(r => r.id !== 'internet' && r.id !== 'telegram' && r.health !== 'working');
   const slow = broken.filter(r => r.hosts.every(h => h.reached));
   const offline = reports.find(r => r.id === 'internet')?.health === 'blocked';
   if (offline) return { lamp: 'trouble', title: 'Нет интернета', text: 'Не открываются даже обычные сайты. Проверьте подключение к сети.' };
@@ -127,6 +127,8 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
         ))}
       </section>
 
+      <TelegramRow snapshot={s} />
+
       {s.update.state === 'ready' && (
         <div className="update-bar">
           <span>Версия {s.update.version} скачана. Она включится при следующем запуске.</span>
@@ -149,6 +151,51 @@ export function Home({ onRepair, onDiagnostics }: { onRepair(): void; onDiagnost
 }
 
 const SLOT: Record<'youtube' | 'video' | 'sites' | 'voice' | 'twitch', keyof Recipe> = { youtube: 'youtube', video: 'video', sites: 'sites', voice: 'voice', twitch: 'twitch' };
+
+/** Telegram is closed by address, so it has no alts: the app itself is connected through Rafferty, with the bypass on or off. */
+function TelegramRow({ snapshot: s }: { snapshot: Snapshot }) {
+  const { run, notify } = useStore();
+  const [working, setWorking] = useState(false);
+  const { listening, clients, problem } = s.telegram;
+  const report = s.lastReports?.find(r => r.id === 'telegram') ?? null;
+  const checking = s.checkingTargets.includes('telegram');
+  const closed = report?.hosts.filter(h => !h.ok).length ?? 0;
+
+  let tone: 'ok' | 'warn' | 'bad' | 'idle' | 'busy' = 'idle';
+  let label = 'Не подключён';
+  let detail = 'Если Telegram на компьютере не грузится, подключите его через Rafferty. Обход для этого включать не нужно.';
+  if (problem) { tone = 'bad'; label = 'Не удалось включить'; detail = `${problem} Нажмите «Подключить» ещё раз.`; }
+  else if (listening && report?.health === 'blocked' && !checking) { tone = 'bad'; label = 'Серверы закрыты'; detail = 'Провайдер закрыл все известные адреса Telegram. Попробуйте позже: часто это проходит.'; }
+  else if (listening && clients === 0) { tone = 'busy'; label = 'Жду Telegram'; detail = 'Согласитесь включить прокси в окне Telegram. Окна нет? Вставьте ссылку в адресную строку браузера.'; }
+  else if (listening && closed > 0 && !checking) { tone = 'warn'; label = 'Работает частично'; detail = `Не отвечает дата-центров: ${closed} из ${report!.hosts.length}. Часть фото и видео может не грузиться.`; }
+  else if (listening) { tone = 'ok'; label = 'Подключён'; detail = 'Держите Rafferty запущенным: когда он закрыт, Telegram не подключится.'; }
+
+  const act = (job: () => Promise<unknown>) => { setWorking(true); void run(job).finally(() => setWorking(false)); };
+  const connect = () => act(() => api.connectTelegram());
+  const copy = () => act(async () => {
+    await navigator.clipboard.writeText(`tg://proxy?server=127.0.0.1&port=${s.settings.telegramPort}&secret=${s.settings.telegramSecret}`);
+    notify('success', 'Ссылка скопирована. Вставьте её в адресную строку браузера и нажмите Enter.');
+  });
+  const disconnect = () => act(async () => {
+    await api.disconnectTelegram();
+    notify('info', 'Теперь выключите прокси и в самом Telegram, иначе он не подключится.');
+  });
+
+  return (
+    <section className={`telegram is-${tone}`} aria-label="Telegram">
+      <span className="service-icon"><Icon name="send" size={18} /></span>
+      <div className="telegram-text">
+        <p className="telegram-head"><strong>Telegram</strong> <span className="telegram-state" aria-live="polite"><StatusMark tone={tone} /> {label}</span></p>
+        <p className="telegram-detail">{detail}</p>
+      </div>
+      <div className="telegram-actions">
+        {listening && clients === 0 && <button type="button" className="button is-small is-quiet" onClick={copy} disabled={working}>Скопировать ссылку</button>}
+        {(!listening || clients === 0) && <button type="button" className="button is-small" onClick={connect} disabled={working}>{listening ? 'Открыть Telegram' : 'Подключить'}</button>}
+        {listening && <button type="button" className="button is-small is-quiet" onClick={disconnect} disabled={working}>Отключить</button>}
+      </div>
+    </section>
+  );
+}
 
 /** "‹ Альт 3 ›": one click switches the alt and the sites are checked again right away. */
 function AltSwitch({ group, name, disabled }: { group: string; name: string; disabled: boolean }) {

@@ -17,7 +17,8 @@ public sealed record CoreSnapshot(
     IReadOnlyList<TargetReport>? LastReports,
     DateTimeOffset? LastCheckedAt,
     DateTimeOffset? TunedAt,
-    UpdateInfo Update);
+    UpdateInfo Update,
+    TelegramStatus Telegram);
 
 public sealed record TechniqueInfo(string Id, string Name, string About, IReadOnlyList<string> Groups, IReadOnlyDictionary<string, TechniqueVerdict> Verdicts);
 
@@ -58,6 +59,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     private readonly Probe _probe = new();
     private readonly AutoTuner _tuner;
     private readonly SemaphoreSlim _operation = new(1, 1);
+    private readonly SemaphoreSlim _telegramGate = new(1, 1);
     private readonly Queue<DateTimeOffset> _crashes = new();
     private readonly Dictionary<string, int> _failStreak = new(StringComparer.Ordinal);
     private readonly Timer _watchdog;
@@ -95,6 +97,8 @@ public sealed class RaffertyCore : IAsyncDisposable
         _watchdog = new Timer(_ => _ = WatchdogAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Updater = new Updater(paths, Environment.ProcessPath!, typeof(RaffertyCore).Assembly.GetName().Version!, Log);
         Updater.Changed += Publish;
+        Telegram = new TelegramProxy(Log);
+        Telegram.Changed += Publish;
         _updateTimer = new Timer(_ => _ = AutoUpdateAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -104,6 +108,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     public SystemChecks Checks { get; }
     public Lists Lists { get; }
     public Updater Updater { get; }
+    public TelegramProxy Telegram { get; }
     public AppPaths Paths => _paths;
     public AppSettings Settings => _settings;
 
@@ -126,6 +131,8 @@ public sealed class RaffertyCore : IAsyncDisposable
             _settings = _settings with { SuggestedSites = Core.Lists.SuggestedVersion };
             await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
         }
+        // Telegram does not need the engine, so it works with the bypass off too.
+        if (_settings.Telegram) await Telegram.StartAsync(_settings.TelegramPort, _settings.TelegramSecret).ConfigureAwait(false);
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         _watchdog.Change(WatchdogPeriod, WatchdogPeriod);
 #if !DEBUG
@@ -149,7 +156,8 @@ public sealed class RaffertyCore : IAsyncDisposable
         _lastReports,
         _lastCheckedAt,
         Memory()?.TunedAt,
-        Updater.Info);
+        Updater.Info,
+        Telegram.Status);
 
     /// <summary>The recipe in force: chosen by hand, learned on this network, or the default.</summary>
     public Recipe Recipe() => _settings.ManualRecipe ?? Library.Repair(Memory()?.Recipe);
@@ -331,9 +339,79 @@ public sealed class RaffertyCore : IAsyncDisposable
         return (known ?? []).Where(k => order.Contains(k.Id) && fresh.All(f => f.Id != k.Id)).Concat(fresh).OrderBy(Place).ToArray();
     }
 
+    private const int TelegramFirstPort = 14430;
+
+    /// <summary>
+    /// Turns the Telegram proxy on and returns the link that tells Telegram Desktop to use it.
+    /// Telegram shows its own question before it agrees.
+    /// </summary>
+    public async Task<string> ConnectTelegramAsync()
+    {
+        await _telegramGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!Telegram.Status.Listening)
+            {
+                var secret = _settings.TelegramSecret.Length == 32 ? _settings.TelegramSecret : TelegramProxy.NewSecret();
+                int[] ports = [.. _settings.TelegramPort > 0 ? new[] { _settings.TelegramPort } : [], .. Enumerable.Range(TelegramFirstPort, 10)];
+                var port = 0;
+                foreach (var candidate in ports.Distinct())
+                    if (await Telegram.StartAsync(candidate, secret).ConfigureAwait(false)) { port = candidate; break; }
+                if (port == 0) throw new InvalidOperationException("Не удалось включить Telegram: все порты заняты. Перезагрузите компьютер и попробуйте снова.");
+                _settings = _settings with { Telegram = true, TelegramPort = port, TelegramSecret = secret };
+                await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
+                Log.Info($"Telegram: прокси включён, порт {port}.");
+                Publish();
+            }
+        }
+        finally
+        {
+            _telegramGate.Release();
+        }
+        if (_checkQueue.Running.Count == 0) _ = CheckAfterStartAsync([ProbeTargets.Telegram], autoRepair: false);
+        return TelegramProxy.Link(_settings.TelegramPort, _settings.TelegramSecret);
+    }
+
+    public async Task DisconnectTelegramAsync()
+    {
+        await _telegramGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // The port and the key stay, so the proxy already saved in Telegram works again later.
+            _settings = _settings with { Telegram = false };
+            await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
+            await Telegram.StopAsync().ConfigureAwait(false);
+            Log.Info("Telegram: прокси выключен.");
+            Publish();
+        }
+        finally
+        {
+            _telegramGate.Release();
+        }
+    }
+
+    private async Task<RepairResult> RepairTelegramAsync()
+    {
+        TelegramRoutes.Shared.Forget();
+        var report = (await _probe.RunAsync([ProbeTargets.Telegram]).ConfigureAwait(false))[0];
+        _lastReports = MergeReports(_lastReports, [report]);
+        Publish();
+        if (report.Health == ServiceHealth.Blocked)
+            return new("error", "Провайдер закрыл все адреса Telegram, которые знает Rafferty. Альты тут не помогают. Попробуйте позже: блокировки часто идут волнами. Если не пройдёт, поможет только VPN.");
+        var closed = report.Hosts.Count(h => !h.Ok);
+        var partly = closed > 0 ? $" Но {closed} из {report.Hosts.Count} дата-центров не отвечают: часть фото и видео может не грузиться." : "";
+        if (!_settings.Telegram || !Telegram.Status.Listening)
+            return new("info", $"Серверы Telegram доступны через Rafferty.{partly} Нажмите «Подключить» у Telegram на главной.");
+        return Telegram.Status.Clients > 0
+            ? new(closed > 0 ? "warning" : "success", $"Telegram подключён через Rafferty.{partly}")
+            : new("info", $"Серверы Telegram доступны, но само приложение не подключено.{partly} Нажмите «Подключить» у Telegram на главной и согласитесь в Telegram.");
+    }
+
     public async Task SaveSettingsAsync(AppSettings settings)
     {
         var previous = _settings;
+        // Telegram is switched only by its own buttons; a page that was open before must not undo that.
+        settings = settings with { Telegram = previous.Telegram, TelegramPort = previous.TelegramPort, TelegramSecret = previous.TelegramSecret };
         _settings = settings.Normalize() with { ManualRecipe = settings.ManualRecipe is null ? null : Library.Repair(settings.ManualRecipe) };
         await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
 
@@ -374,11 +452,12 @@ public sealed class RaffertyCore : IAsyncDisposable
 
     /// <summary>
     /// Handles one of the plain-language problems from the "something does not work" sheet.
-    /// Issues: youtube, discord, voice, twitch, game, site (value = address), exclude (value = address), everything.
+    /// Issues: youtube, discord, voice, twitch, telegram, game, site (value = address), exclude (value = address), everything.
     /// </summary>
     public async Task<RepairResult> RepairAsync(string issue, string? value)
     {
         if (_activity is not null) throw new InvalidOperationException("Rafferty уже занят: дождитесь окончания.");
+        if (issue == "telegram") return await RepairTelegramAsync().ConfigureAwait(false);
         if (!WindowsSystem.IsAdministrator()) return new("error", "Сначала перезапустите Rafferty с правами администратора — без них обход не работает.");
         await _operation.WaitAsync().ConfigureAwait(false);
         try
@@ -625,6 +704,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         var recipe = Recipe();
         text.AppendLine($"Способы ({(_settings.ManualRecipe is null ? "автоматически" : "вручную")}): YouTube — {Library.Tls(recipe.Youtube).Name}, видео — {Library.Tls(recipe.Video).Name}, QUIC YouTube — {Library.Quic(recipe.YoutubeQuic).Name}, Twitch — {Library.Tls(recipe.Twitch).Name}, сайты — {Library.Tls(recipe.Sites).Name}, QUIC — {Library.Quic(recipe.Quic).Name}, голос — {Library.Voice(recipe.Voice).Name}, игры — {Library.GameUdp(recipe.GameUdp).Name}");
         text.AppendLine($"Настройки: игры {_settings.GameFilter}, подсети {_settings.IpSet}, окно TCP для видео {_settings.YoutubeWs}, оживление видео {_settings.ReviveVideo}, сторож {_settings.Watchdog}");
+        text.AppendLine($"Telegram: {(_settings.Telegram ? $"прокси {(Telegram.Status.Listening ? "включён" : "не запустился")}, {(Telegram.Status.Clients > 0 ? "приложение подключено" : "приложение не подключено")}" : "выключен")}");
         text.AppendLine();
         text.AppendLine("Проверка сайтов:");
         foreach (var report in await RunChecksAsync(playback: true).ConfigureAwait(false))
@@ -770,7 +850,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         if (_disposed || !_settings.Watchdog || _settings.ManualRecipe is not null || Engine.Status.State != EngineState.Running || _activity is not null || _checkQueue.Running.Count > 0) return;
         try
         {
-            var reports = await _probe.RunAsync(ProbeTargets.All, options: ProbeOptions.Background).ConfigureAwait(false);
+            var reports = await _probe.RunAsync(ProbeTargets.Tunable, options: ProbeOptions.Background).ConfigureAwait(false);
             await RepairBrokenGroupsAsync(reports, threshold: 2).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -827,6 +907,7 @@ public sealed class RaffertyCore : IAsyncDisposable
             if (id == _networkId || id == "offline") return;
             _networkId = id;
             VideoProbe.Forget();
+            TelegramRoutes.Shared.Forget();
             Log.Info("Сеть изменилась.");
             Publish();
             if (Engine.Status.State != EngineState.Running || _activity is not null || _settings.ManualRecipe is not null) return;
@@ -885,6 +966,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
         await _watchdog.DisposeAsync().ConfigureAwait(false);
         await _updateTimer.DisposeAsync().ConfigureAwait(false);
+        await Telegram.DisposeAsync().ConfigureAwait(false);
         _activityCts?.Cancel();
         await Engine.DisposeAsync().ConfigureAwait(false);
     }

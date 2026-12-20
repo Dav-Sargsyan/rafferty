@@ -77,6 +77,7 @@ const TARGETS: [string, string, string[]][] = [
   ['discord', 'Discord', ['discord.com', 'gateway.discord.gg', 'cdn.discordapp.com', 'updates.discord.com']],
   ['voice', 'Голос Discord', ['Сервер finland', 'Сервер warsaw', 'Сервер bucharest']],
   ['twitch', 'Twitch', ['www.twitch.tv', 'usher.ttvnw.net', 'euc11.playlist.ttvnw.net', 'gql.twitch.tv']],
+  ['telegram', 'Telegram', ['Дата-центр 1', 'Дата-центр 2', 'Дата-центр 3', 'Дата-центр 4', 'Дата-центр 5']],
   ['internet', 'Интернет', ['ya.ru', 'www.google.com']],
 ];
 
@@ -102,13 +103,15 @@ function createMockApi(): Api {
     manualRecipe: null, connectOnLaunch: true, startWithWindows: false, startMinimized: false, closeToTray: true,
     notifications: true, autoTuneOnNewNetwork: true, restartOnCrash: true, autoUpdate: true, watchdog: true, gameFilter: 'off',
     gameTcpPorts: '1024-65535', gameUdpPorts: '1024-65535', ipSet: 'none', youtubeWs: 'off', reviveVideo: true, suggestedSites: 1,
+    telegram: false, telegramPort: 14430, telegramSecret: '',
   };
   const recipe: Recipe = { youtube: 'overlap', sites: 'overlap', quic: 'quic-decoy', voice: 'voice-standard', gameUdp: 'game-standard', video: 'twin', youtubeQuic: 'quic-off', twitch: 'as-is' };
   const snap: Snapshot = {
     engine: { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null },
     settings, networkId: '3fa1c09e7d21', recipe, manual: false, activity: null, tuning: false, checking: false, checkingTargets: [],
     isAdministrator: params.get('admin') !== '0', lastReports: null, lastCheckedAt: null, tunedAt: null,
-    update: params.get('update') ? { state: 'ready', version: '2.0.5', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
+    update: params.get('update') ? { state: 'ready', version: '2.0.6', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
+    telegram: { listening: false, clients: 0, problem: null },
   };
   const lists: ListInfo[] = [
     { id: 'my-sites', title: 'Мои сайты', description: 'Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.', editable: true, entries: 3, content: 'instagram.com\ntiktok.com\nrutracker.org' },
@@ -125,7 +128,7 @@ function createMockApi(): Api {
     log.push(line);
     emit('log', line);
   };
-  write('info', 'Rafferty 2.0.3 готов. Приёмов: 48.');
+  write('info', 'Rafferty 2.0.5 готов. Приёмов: 48.');
 
   const healthy = (group: string) => snap.engine.state === 'running' && works[group]?.has(recipe[SLOT[group]]);
   const probeHost = async (targetId: string, host: string, ok: boolean): Promise<HostCheck> => {
@@ -142,7 +145,7 @@ function createMockApi(): Api {
     snap.checking = true; snap.checkingTargets = base.map(([id]) => id); push();
     const targets = [...base, ...custom.map(h => [`custom:${h}`, h, [h]] as [string, string, string[]])];
     const reports = await Promise.all(targets.map(async ([id, name, hosts]) => {
-      const ok = id === 'internet' || healthy(GROUP_OF_TARGET[id] ?? 'sites');
+      const ok = id === 'internet' || (id === 'telegram' && !params.get('tgblocked')) || healthy(GROUP_OF_TARGET[id] ?? 'sites');
       const checks = await Promise.all(hosts.map(h => probeHost(id, h, ok)));
       const passed = checks.filter(c => c.ok).length;
       return { id, name, hosts: checks, health: passed === checks.length ? 'working' : passed === 0 ? 'blocked' : 'partial' } as TargetReport;
@@ -232,6 +235,7 @@ function createMockApi(): Api {
         }
         await sleep(1400);
         switch (issue) {
+          case 'telegram': return { kind: 'info', message: 'Серверы Telegram доступны через Rafferty. Нажмите «Подключить» у Telegram на главной.', askFeedback: false };
           case 'game': return { kind: 'info', message: 'Включил режим для игр. Перезапустите игру и проверьте.', askFeedback: true };
           case 'site': return { kind: 'success', message: `${value} теперь открывается.`, askFeedback: false };
           case 'exclude': return { kind: 'success', message: `Rafferty больше не трогает ${value}. Обновите страницу.`, askFeedback: false };
@@ -249,6 +253,13 @@ function createMockApi(): Api {
       snap.recipe = { ...recipe }; push();
       if (snap.engine.state === 'running') { await start(); void runChecks([], group === 'sites' ? 'discord' : group); }
     },
+    connectTelegram: async () => {
+      settings.telegram = true; snap.telegram = { listening: true, clients: 0, problem: null }; push();
+      void runChecks([], 'telegram');
+      if (!params.get('tgwait')) setTimeout(() => { snap.telegram = { ...snap.telegram, clients: 3 }; push(); }, 2500);
+      return 'tg://proxy?server=127.0.0.1&port=14430&secret=00112233445566778899aabbccddeeff';
+    },
+    disconnectTelegram: async () => { settings.telegram = false; snap.telegram = { listening: false, clients: 0, problem: null }; push(); },
     checkUpdate: async () => {
       snap.update = { state: 'checking', version: null, percent: 0, message: null }; push();
       await sleep(900);
@@ -259,7 +270,7 @@ function createMockApi(): Api {
     saveReport: async () => 'C:\\Users\\user\\Desktop\\Rafferty-отчёт.txt',
     getLog: async () => [...log],
     getCommandLine: async () => 'rafferty-engine.exe --wf-tcp-out=80,443 --wf-udp-out=443,50000-50100 --lua-init=@rafferty-blobs.lua …',
-    getAbout: async () => ({ version: '2.0.3', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 48 }),
+    getAbout: async () => ({ version: '2.0.5', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 48 }),
     openDataFolder: async () => {},
     openLicenses: async () => {},
     getWindowState: async () => ({ maximized: false }),

@@ -10,6 +10,7 @@ const ISSUES: { id: Issue; icon: IconName; title: string; hint: string }[] = [
   { id: 'discord', icon: 'message', title: 'Discord не загружается', hint: 'Подберу другой способ для Discord и сайтов' },
   { id: 'voice', icon: 'mic', title: 'В Discord не слышно голос', hint: 'Подберу альт, с которым голосовые серверы отвечают' },
   { id: 'twitch', icon: 'twitch', title: 'Twitch не открывается или стрим не грузится', hint: 'Подберу альт для сайта и серверов стримов' },
+  { id: 'telegram', icon: 'send', title: 'Telegram не подключается', hint: 'Проверю дорогу до его серверов' },
   { id: 'game', icon: 'gamepad', title: 'Игра не подключается', hint: 'Включу режим для игр' },
   { id: 'site', icon: 'globe', title: 'Не открывается другой сайт', hint: 'Добавлю его и проверю' },
   { id: 'exclude', icon: 'block', title: 'Какой-то сайт сломался после включения', hint: 'Rafferty перестанет его трогать' },

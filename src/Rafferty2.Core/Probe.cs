@@ -38,11 +38,17 @@ public static class ProbeTargets
     /// <summary>Discord voice servers, found and checked by <see cref="VoiceProbe"/>.</summary>
     public static readonly ProbeTarget Voice = new(VoiceProbe.TargetId, "Голос Discord", [], TuneGroups.Voice);
 
+    /// <summary>Telegram's data centers, checked by <see cref="TelegramProbe"/>. Closed by address, so no tuning group.</summary>
+    public static readonly ProbeTarget Telegram = new(TelegramProbe.TargetId, "Telegram", [], null);
+
     /// <summary>Sites that are never blocked: if they fail too, the problem is the connection itself.</summary>
     public static readonly ProbeTarget Internet = new("internet", "Интернет",
         [new("ya.ru"), new("www.google.com")], null);
 
-    public static readonly IReadOnlyList<ProbeTarget> All = [Youtube, Video, Discord, Voice, Twitch, Internet];
+    public static readonly IReadOnlyList<ProbeTarget> All = [Youtube, Video, Discord, Voice, Twitch, Telegram, Internet];
+
+    /// <summary>What an alt can repair, and the internet itself.</summary>
+    public static readonly IReadOnlyList<ProbeTarget> Tunable = [Youtube, Video, Discord, Voice, Twitch, Internet];
 
     public static ProbeTarget ForGroup(string group) => group switch
     {
@@ -138,9 +144,12 @@ public sealed class Probe
         var twitch = list.Any(t => t.Id == TwitchProbe.TargetId)
             ? TwitchProbe.RunAsync(Tls13Supported ? tls13 : tls12, options, progress, token)
             : Task.FromResult<IReadOnlyList<HostCheck>>([]);
+        var telegram = list.Any(t => t.Id == TelegramProbe.TargetId)
+            ? TelegramProbe.RunAsync(options, progress, token)
+            : Task.FromResult<IReadOnlyList<HostCheck>>([]);
         var results = (await Task.WhenAll(hostTasks).ConfigureAwait(false))
             .Concat(await voice.ConfigureAwait(false)).Concat(await video.ConfigureAwait(false))
-            .Concat(await twitch.ConfigureAwait(false)).ToArray();
+            .Concat(await twitch.ConfigureAwait(false)).Concat(await telegram.ConfigureAwait(false)).ToArray();
         return list.Select(target =>
         {
             var hosts = results.Where(r => r.TargetId == target.Id).ToArray();
