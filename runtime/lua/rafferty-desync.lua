@@ -118,28 +118,32 @@ end
 -- A server that did not even answer the handshake gets the next technique ("turn") on the new
 -- connection; one that failed with every turn is refused for a minute, so the player takes the spare server.
 -- Every video may live on a server of its own, so a new server starts with the turn that has done best so far.
+-- The site itself is watched the same way: its connection stays open for as long as the page does, and
+-- once it is frozen the next click waits for nothing. The site has no spare servers, so it is never refused.
 -- arg : turns=<int> - how many techniques follow, each wrapped in "turn"
-local servers, server_count, score = {}, 0, {}
+-- arg : group=<str> - what these connections are for; every group learns its own best turn
+-- arg : norest - never refuse a server
+local servers, server_count, scores = {}, 0, {}
 -- a handshake is judged sooner: nothing is lost with it
 local HELLO_REPEATS, HELLO_SECONDS = 2, 1
 local STUCK_REPEATS, STUCK_SECONDS = 3, 2
 local RESET_LIMIT, RESET_PERIOD, REST_SECONDS, SERVER_LIMIT = 16, 60, 60, 512
 
-local function best_turn(turns)
+local function best_turn(score, turns)
 	local best = 1
 	for i=2,turns do if (score[i] or 0) > (score[best] or 0) then best = i end end
 	return best
 end
 
-local function rate(turn, change)
+local function rate(score, turn, change)
 	score[turn] = math.max(-5, math.min(5, (score[turn] or 0) + change))
 end
 
-local function server_of(name, now, turns)
+local function server_of(name, now, turns, score)
 	local server = servers[name]
 	if not server then
 		if server_count >= SERVER_LIMIT then servers, server_count = {}, 0 end
-		server = {turn=best_turn(turns), failed=0, stalls=0, stalled_at=0, resets=0, since=now}
+		server = {turn=best_turn(score, turns), failed=0, stalls=0, stalled_at=0, resets=0, since=now}
 		servers[name], server_count = server, server_count + 1
 	end
 	if now - server.since >= RESET_PERIOD or now < server.since then server.resets, server.since = 0, now end
@@ -171,7 +175,10 @@ function revive(ctx, desync)
 	if not desync.outgoing or not track or not track.lua_state or not track.hostname or #dis.payload==0 then return end
 
 	local now, turns = os.time(), tonumber(desync.arg.turns) or 1
-	local server = server_of(track.hostname, now, turns)
+	local group = desync.arg.group or "video"
+	local score = scores[group]
+	if not score then score = {} scores[group] = score end
+	local server = server_of(track.hostname, now, turns, score)
 	local tcp, state = dis.tcp, track.lua_state.revive
 	if not state then
 		state = {turn = server.turn, ack = tcp.th_ack, top = tcp.th_seq, seq = nil, repeats = 0, moved = now}
@@ -186,7 +193,7 @@ function revive(ctx, desync)
 		server.failed, server.rest_until = 0, nil
 		if not server.rated then
 			server.rated = true
-			rate(state.turn, 1)
+			rate(score, state.turn, 1)
 		end
 	end
 
@@ -212,9 +219,12 @@ function revive(ctx, desync)
 			server.stalled_at = now
 			if server.stalls >= 2 then server.turn, server.stalls = server.turn % turns + 1, 0 end
 		else
-			rate(server.turn, -1)
+			rate(score, server.turn, -1)
 			server.turn, server.failed, server.rated = server.turn % turns + 1, server.failed + 1, false
-			if server.failed >= turns then server.failed, server.rest_until = 0, now + REST_SECONDS end
+			if server.failed >= turns then
+				server.failed = 0
+				if not desync.arg.norest then server.rest_until = now + REST_SECONDS end
+			end
 		end
 	end
 	server.resets = server.resets + 1

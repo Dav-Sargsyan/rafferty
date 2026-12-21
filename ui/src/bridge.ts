@@ -110,7 +110,7 @@ function createMockApi(): Api {
     engine: { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null },
     settings, networkId: '3fa1c09e7d21', recipe, manual: false, activity: null, tuning: false, checking: false, checkingTargets: [],
     isAdministrator: params.get('admin') !== '0', lastReports: null, lastCheckedAt: null, tunedAt: null,
-    update: params.get('update') ? { state: 'ready', version: '2.0.6', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
+    update: params.get('update') ? { state: 'ready', version: '2.0.7', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
     telegram: { listening: false, clients: 0, problem: null },
   };
   const lists: ListInfo[] = [
@@ -128,7 +128,7 @@ function createMockApi(): Api {
     log.push(line);
     emit('log', line);
   };
-  write('info', 'Rafferty 2.0.5 готов. Приёмов: 48.');
+  write('info', 'Rafferty 2.0.6 готов. Приёмов: 48.');
 
   const healthy = (group: string) => snap.engine.state === 'running' && works[group]?.has(recipe[SLOT[group]]);
   const probeHost = async (targetId: string, host: string, ok: boolean): Promise<HostCheck> => {
@@ -270,7 +270,7 @@ function createMockApi(): Api {
     saveReport: async () => 'C:\\Users\\user\\Desktop\\Rafferty-отчёт.txt',
     getLog: async () => [...log],
     getCommandLine: async () => 'rafferty-engine.exe --wf-tcp-out=80,443 --wf-udp-out=443,50000-50100 --lua-init=@rafferty-blobs.lua …',
-    getAbout: async () => ({ version: '2.0.5', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 48 }),
+    getAbout: async () => ({ version: '2.0.6', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 48 }),
     openDataFolder: async () => {},
     openLicenses: async () => {},
     getWindowState: async () => ({ maximized: false }),

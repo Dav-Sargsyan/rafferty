@@ -10,6 +10,32 @@ public enum ServiceStatus { Missing, Stopped, StartPending, StopPending, Running
 /// <summary>Thin Win32 helpers: elevation, services, console commands.</summary>
 public static partial class WindowsSystem
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottling { public uint Version, ControlMask, StateMask; }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetProcessInformation(nint process, int kind, ref PowerThrottling information, int size);
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHQueryUserNotificationState(out int state);
+
+    /// <summary>Raises a process above ordinary programs and keeps Windows from slowing it down as a background one.</summary>
+    public static void KeepResponsive(Process process)
+    {
+        try
+        {
+            process.PriorityClass = ProcessPriorityClass.High;
+            // Version 1; "execution speed" and "ignore timer resolution" are taken under control and turned off.
+            var state = new PowerThrottling { Version = 1, ControlMask = 1 | 4, StateMask = 0 };
+            SetProcessInformation(process.Handle, 4, ref state, Marshal.SizeOf<PowerThrottling>());
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
+    }
+
+    /// <summary>A game, a film or a presentation fills the screen, so nothing heavy should be started now.</summary>
+    public static bool IsFullScreenBusy() => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+
     public static bool IsAdministrator()
     {
         using var identity = WindowsIdentity.GetCurrent();

@@ -34,12 +34,14 @@ internal sealed class TelegramRoutes
 
     private static readonly TimeSpan BadFor = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RestFor = TimeSpan.FromSeconds(3);
+    private const int LongestRest = 16;
 
     private readonly Opener _open;
     private readonly TimeSpan _stagger;
     private readonly ConcurrentDictionary<IPAddress, DateTimeOffset> _bad = new();
     private readonly ConcurrentDictionary<int, IPAddress> _good = new();
     private readonly ConcurrentDictionary<int, DateTimeOffset> _resting = new();
+    private readonly ConcurrentDictionary<int, int> _failures = new();
 
     public TelegramRoutes(Opener? open = null, TimeSpan? stagger = null)
     {
@@ -91,6 +93,7 @@ internal sealed class TelegramRoutes
                     {
                         running.Remove(done);
                         _good[id] = tried.Address;
+                        _failures.TryRemove(id, out _);
                         _bad.TryRemove(tried.Address, out _);
                         return done.Result;
                     }
@@ -100,7 +103,9 @@ internal sealed class TelegramRoutes
                     problem ??= done.Exception?.InnerException ?? new TimeoutException($"{tried}: нет ответа.");
                 }
             }
-            _resting[id] = DateTimeOffset.UtcNow + RestFor;
+            // Three seconds, then six, and so on up to a minute.
+            var failures = _failures.AddOrUpdate(id, 1, (_, n) => n + 1);
+            _resting[id] = DateTimeOffset.UtcNow + RestFor * Math.Min(LongestRest, 1 << Math.Min(failures - 1, 8));
             throw problem ?? new TimeoutException("Нет ответа.");
         }
         finally
@@ -125,5 +130,6 @@ internal sealed class TelegramRoutes
         _bad.Clear();
         _good.Clear();
         _resting.Clear();
+        _failures.Clear();
     }
 }

@@ -103,6 +103,27 @@ public sealed class VideoTests
     }
 
     [Fact]
+    public void AltsThatNeverRanAreNotRememberedAsFailedAndYoutubeIsCheckedAgain()
+    {
+        TechniqueVerdict Verdict(int passed, int total) => new(passed, total, 0, DateTimeOffset.Now);
+        var state = new AppState { Version = 3 };
+        state.Networks["home"] = new NetworkMemory
+        {
+            Recipe = TechniqueLibrary.LoadEmbedded().Default,
+            Verdicts = new()
+            {
+                [TuneGroups.Youtube] = new() { ["twin"] = Verdict(3, 3) },
+                [TuneGroups.Video] = new() { ["twin"] = Verdict(8, 8), ["scatter"] = Verdict(0, 0) },
+            },
+        };
+        var home = state.Upgrade().Networks["home"];
+        Assert.NotNull(home.Recipe);
+        Assert.Null(home.For(TuneGroups.Youtube));
+        Assert.Equal(["twin"], home.For(TuneGroups.Video)!.Keys);
+        Assert.Equal([TuneGroups.Youtube], home.Recheck);
+    }
+
+    [Fact]
     public void OldWebResultsAreForgottenButVoiceAndChosenAltsStay()
     {
         var memory = new NetworkMemory { Recipe = Library.Default };

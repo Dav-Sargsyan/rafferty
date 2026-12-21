@@ -61,6 +61,7 @@ public sealed class AutoTuner(
         var position = groups.ToDictionary(g => g, _ => 0);
         var confirming = new HashSet<string>();
         var rounds = new List<TuneRound>();
+        var refused = 0;
         log.Info($"Подбор ({(request.Mode == TuneMode.Quick ? "быстрый" : "полный")}): {string.Join(", ", groups.Select(g => $"{GroupName(g)} — {request.Candidates[g].Count} приёмов"))}.");
 
         int Remaining(string g) => locked.ContainsKey(g) ? 0
@@ -88,6 +89,9 @@ public sealed class AutoTuner(
                     testing.Select(g => new GroupResult(g, TechniqueOf(recipe, g), TuneStepState.Testing, 0, 0, null, null)).ToArray(), null));
 
                 var round = await RunRoundAsync(index, total, recipe, testing, confirming, request, token).ConfigureAwait(false);
+                // The engine itself does not start: another alt will not change that, and nothing was learned about this one.
+                refused = round.Error is null ? 0 : refused + 1;
+                if (refused >= 3) throw new InvalidOperationException(round.Error);
                 rounds.Add(round);
                 progress.Report(round);
                 foreach (var result in round.Groups)
@@ -141,8 +145,8 @@ public sealed class AutoTuner(
         var targets = testing.Select(g =>
         {
             var target = ProbeTargets.ForGroup(g);
-            // The second check of a video alt lasts as long as it takes a frozen connection to show itself.
-            if (g == TuneGroups.Video && confirming.Contains(g)) return target with { Playback = true };
+            // The second check of a YouTube alt lasts as long as it takes a frozen connection to show itself.
+            if (g is TuneGroups.Video or TuneGroups.Youtube && confirming.Contains(g)) return target with { Playback = true };
             return g == TuneGroups.Sites && request.ExtraSiteHosts is { Count: > 0 } extra
                 ? target with { Hosts = target.Hosts.Concat(extra).ToArray() }
                 : target;
@@ -214,6 +218,8 @@ public sealed class AutoTuner(
             .ThenByDescending(x => Score(x.t))
             .ThenByDescending(x => x.t.Id == TechniqueLibrary.AsIs)
             .ThenBy(x => Rank(x.t))
+            // A voice alt that has to look at unknown packets also slows those of games down a little.
+            .ThenBy(x => group == TuneGroups.Voice && x.t.Range is not null)
             .ThenBy(x => x.i)
             .Select(x => x.t)
             .ToList();

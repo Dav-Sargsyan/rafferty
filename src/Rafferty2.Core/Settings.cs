@@ -126,8 +126,10 @@ public sealed record AppState
     /// Bumped when results stored by an older version can no longer be trusted. 2.0.0 tested
     /// YouTube with a fixed technique on the video servers, so its verdicts are wrong. 2.0.1 and 2.0.2
     /// used a short handshake and ran some techniques without TCP timestamps, which broke them.
+    /// 2.0.5 could store "failed" for alts that never ran because another bypass was open, and checked
+    /// YouTube's site only on a fresh connection.
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>Missing in files written by 2.0.0, which reads as 0.</summary>
     public int Version { get; init; }
@@ -136,6 +138,16 @@ public sealed record AppState
     public AppState Upgrade() => Version switch
     {
         >= CurrentVersion => this,
+        3 => new AppState
+        {
+            Version = CurrentVersion,
+            Networks = Networks.ToDictionary(n => n.Key, n => n.Value with
+            {
+                Verdicts = n.Value.Verdicts.Where(v => v.Key != TuneGroups.Youtube).ToDictionary(v => v.Key,
+                    v => v.Value.Where(t => t.Value.Total > 0).ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal), StringComparer.Ordinal),
+                Recheck = n.Value.Recipe is null ? [] : [TuneGroups.Youtube],
+            }, StringComparer.Ordinal)
+        },
         // The chosen alts stay: the check after the start re-tunes whatever does not really work.
         2 => new AppState
         {
@@ -153,6 +165,9 @@ public sealed record NetworkMemory
 {
     public Recipe? Recipe { get; init; }
     public DateTimeOffset? TunedAt { get; init; }
+
+    /// <summary>Groups whose alt has to pass a newer, stricter check once.</summary>
+    public string[] Recheck { get; init; } = [];
 
     /// <summary>Results per tuning group, then per technique id.</summary>
     public Dictionary<string, Dictionary<string, TechniqueVerdict>> Verdicts { get; init; } = new(StringComparer.Ordinal);

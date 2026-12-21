@@ -48,7 +48,8 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
         UpdateTray(_core.Snapshot());
 
         // Autostart at logon goes straight to the tray.
-        if (!(_core.Settings.StartMinimized || autostart)) _window.Show();
+        if (_core.Settings.StartMinimized || autostart) _window.Hide();
+        else _window.Show();
 
         try
         {
@@ -65,7 +66,11 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
         if ((_core.Settings.ConnectOnLaunch || connect) && _core.Snapshot().IsAdministrator)
         {
             try { await _core.ConnectAsync(); }
-            catch (Exception ex) { _core.Log.Error($"Автовключение: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                _core.Log.Error($"Автовключение: {ex.Message}");
+                _core.Notify("error", ex.Message);
+            }
         }
     }
 

@@ -52,7 +52,9 @@ public sealed partial class TechniqueTests
                     Library.GameUdpTechniques[i % Library.GameUdpTechniques.Count].Id,
                     Library.Candidates(TuneGroups.Video)[i % Library.Candidates(TuneGroups.Video).Count].Id, Library.QuicTechniques[i % Library.QuicTechniques.Count].Id,
                     Library.Candidates(TuneGroups.Twitch)[i % Library.Candidates(TuneGroups.Twitch).Count].Id);
-                foreach (var arg in builder.Build(recipe, settings with { YoutubeWs = ws }).Where(a => a.StartsWith("--lua-desync=", StringComparison.Ordinal)))
+                // The command used while tuning differs: there every alt stands alone.
+                foreach (var arg in new[] { false, true }.SelectMany(tuning => builder.Build(recipe, settings with { YoutubeWs = ws }, tuning))
+                    .Where(a => a.StartsWith("--lua-desync=", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal))
                     data.Add(arg["--lua-desync=".Length..]);
             }
         }

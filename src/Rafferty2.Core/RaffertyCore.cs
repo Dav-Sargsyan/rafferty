@@ -49,6 +49,7 @@ public static class Activities
 public sealed class RaffertyCore : IAsyncDisposable
 {
     private static readonly TimeSpan WatchdogPeriod = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RepairPause = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan UpdatePeriod = TimeSpan.FromHours(6);
 
     private readonly AppPaths _paths;
@@ -62,6 +63,8 @@ public sealed class RaffertyCore : IAsyncDisposable
     private readonly SemaphoreSlim _telegramGate = new(1, 1);
     private readonly Queue<DateTimeOffset> _crashes = new();
     private readonly Dictionary<string, int> _failStreak = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (int Times, DateTimeOffset NotBefore)> _repairs = new(StringComparer.Ordinal);
+    private bool _foreignSeen;
     private readonly Timer _watchdog;
     private readonly Timer _updateTimer;
     private AppSettings _settings = new();
@@ -192,6 +195,12 @@ public sealed class RaffertyCore : IAsyncDisposable
                 return;
             }
             await StartCoreAsync(Recipe()).ConfigureAwait(false);
+            if (_settings.ManualRecipe is null && Memory() is { Recheck.Length: > 0 } memory)
+            {
+                Notify("info", "После обновления один раз перепроверю YouTube. Это займёт около минуты.");
+                _state.Networks[_networkId] = memory with { Recheck = [] };
+                await TuneCoreAsync(TuneMode.Quick, memory.Recheck, [], null).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -230,6 +239,8 @@ public sealed class RaffertyCore : IAsyncDisposable
     private async Task<TuneResult> TuneCoreAsync(TuneMode mode, IReadOnlyList<string> groups, IReadOnlyCollection<string> avoidCurrent, IReadOnlyList<ProbeHost>? extraHosts)
     {
         if (!WindowsSystem.IsAdministrator()) throw new UnauthorizedAccessException("Нужны права администратора: перезапустите Rafferty.");
+        // Nothing can be learned next to another bypass: every alt would fail.
+        if (Core.Engine.FindForeignEngines(_paths.Engine) is { Count: > 0 } foreign) throw new InvalidOperationException(Core.Engine.ForeignMessage(foreign));
         using var cts = new CancellationTokenSource();
         _activityCts = cts;
         _activity = Activities.Tuning;
@@ -294,11 +305,11 @@ public sealed class RaffertyCore : IAsyncDisposable
         $"{AutoTuner.GroupName(b.Key)} — {(b.Value is null ? "не открывается" : b.Value.State == TuneStepState.Passed ? "работает" : b.Value.Mbps is { } mbps ? $"медленно, {mbps:0.0} Мбит/с" : $"{b.Value.Passed} из {b.Value.Checks}")}"));
 
     /// <summary>Checks every service, plus addresses typed by the user.</summary>
-    /// <param name="playback">Also watch the video servers for twenty seconds; used for the report.</param>
+    /// <param name="playback">Also watch YouTube and its video servers for twenty seconds; used for the report.</param>
     public Task<IReadOnlyList<TargetReport>> RunChecksAsync(IReadOnlyList<string>? customHosts = null, CancellationToken token = default, bool playback = false)
     {
         if (_checkQueue.Running.Count > 0) return Task.FromResult(_lastReports ?? []);
-        var targets = ProbeTargets.All.Select(t => t.Id == VideoProbe.TargetId ? t with { Playback = playback } : t).ToList();
+        var targets = ProbeTargets.All.Select(t => t.Id is VideoProbe.TargetId or "youtube" ? t with { Playback = playback } : t).ToList();
         var custom = (customHosts ?? []).Select(h => h.Trim()).Where(Core.Lists.IsDomain).Select(Core.Lists.NormalizeDomain)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(10).Select(h => new ProbeHost(h, 64 * 1024)).ToArray();
         if (custom.Length > 0) targets.Add(new ProbeTarget("custom", "Свои сайты", custom, null));
@@ -700,7 +711,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         var text = new StringBuilder();
         text.AppendLine($"Отчёт Rafferty {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} — {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         text.AppendLine($"Windows: {Environment.OSVersion.VersionString}, права администратора: {(WindowsSystem.IsAdministrator() ? "да" : "нет")}");
-        text.AppendLine($"Сеть: {_networkId}, движок: {Engine.Status.State}{(Engine.Status.Error is { } error ? $" ({error})" : "")}");
+        text.AppendLine($"Сеть: {_networkId}, движок: {Engine.Status.State}{(Engine.Status.Error is { } error ? $" ({error})" : "")}{(Engine.ProcessorTime is { } used && Engine.Status.Since is { } since ? $", работает {(DateTimeOffset.Now - since).TotalMinutes:0} мин, занял процессор на {used.TotalSeconds:0.0} с" : "")}");
         var recipe = Recipe();
         text.AppendLine($"Способы ({(_settings.ManualRecipe is null ? "автоматически" : "вручную")}): YouTube — {Library.Tls(recipe.Youtube).Name}, видео — {Library.Tls(recipe.Video).Name}, QUIC YouTube — {Library.Quic(recipe.YoutubeQuic).Name}, Twitch — {Library.Tls(recipe.Twitch).Name}, сайты — {Library.Tls(recipe.Sites).Name}, QUIC — {Library.Quic(recipe.Quic).Name}, голос — {Library.Voice(recipe.Voice).Name}, игры — {Library.GameUdp(recipe.GameUdp).Name}");
         text.AppendLine($"Настройки: игры {_settings.GameFilter}, подсети {_settings.IpSet}, окно TCP для видео {_settings.YoutubeWs}, оживление видео {_settings.ReviveVideo}, сторож {_settings.Watchdog}");
@@ -801,7 +812,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     private async Task RememberTuneAsync(TuneResult result)
     {
         var memory = Memory() ?? new NetworkMemory();
-        foreach (var byGroup in result.Rounds.SelectMany(r => r.Groups).Where(g => g.State != TuneStepState.Testing).GroupBy(g => g.Group))
+        foreach (var byGroup in result.Rounds.SelectMany(r => r.Groups).Where(g => g.State != TuneStepState.Testing && g.Checks > 0).GroupBy(g => g.Group))
         {
             if (!memory.Verdicts.TryGetValue(byGroup.Key, out var verdicts))
                 memory.Verdicts[byGroup.Key] = verdicts = new Dictionary<string, TechniqueVerdict>(StringComparer.Ordinal);
@@ -848,8 +859,17 @@ public sealed class RaffertyCore : IAsyncDisposable
     private async Task WatchdogAsync()
     {
         if (_disposed || !_settings.Watchdog || _settings.ManualRecipe is not null || Engine.Status.State != EngineState.Running || _activity is not null || _checkQueue.Running.Count > 0) return;
+        // A check opens dozens of connections and a repair restarts the engine: not in the middle of a game.
+        if (WindowsSystem.IsFullScreenBusy()) return;
         try
         {
+            if (Core.Engine.FindForeignEngines(_paths.Engine) is { Count: > 0 } foreign)
+            {
+                if (!_foreignSeen) Notify("warning", Core.Engine.ForeignMessage(foreign));
+                _foreignSeen = true;
+                return;
+            }
+            _foreignSeen = false;
             var reports = await _probe.RunAsync(ProbeTargets.Tunable, options: ProbeOptions.Background).ConfigureAwait(false);
             await RepairBrokenGroupsAsync(reports, threshold: 2).ConfigureAwait(false);
         }
@@ -876,14 +896,23 @@ public sealed class RaffertyCore : IAsyncDisposable
             var onlySlow = report is not null && report.Hosts.All(h => h.Reached)
                 && Memory()?.For(group)?.GetValueOrDefault(AutoTuner.TechniqueOf(Recipe(), group)) is { Ratio: < 1 };
             _failStreak[group] = report?.Health is ServiceHealth.Blocked or ServiceHealth.Partial && !onlySlow ? _failStreak.GetValueOrDefault(group) + 1 : 0;
-            if (_failStreak[group] >= threshold) broken.Add(group);
+            var now = DateTimeOffset.Now;
+            var repaired = _repairs.GetValueOrDefault(group);
+            if (_failStreak[group] == 0 && now >= repaired.NotBefore) _repairs.Remove(group);
+            if (_failStreak[group] >= threshold && now >= repaired.NotBefore) broken.Add(group);
         }
         if (broken.Count == 0 || _activity is not null || Engine.Status.State != EngineState.Running) return;
         if (!await _operation.WaitAsync(0).ConfigureAwait(false)) return;
         try
         {
             Notify("warning", $"{string.Join(" и ", broken.Select(AutoTuner.GroupName))} перестал открываться — подбираю новый способ.");
-            foreach (var group in broken) _failStreak[group] = 0;
+            foreach (var group in broken)
+            {
+                _failStreak[group] = 0;
+                // When a search did not help for long, the next one waits: half an hour, an hour, up to four.
+                var times = _repairs.GetValueOrDefault(group).Times;
+                _repairs[group] = (times + 1, DateTimeOffset.Now + RepairPause * Math.Min(8, 1 << Math.Min(times, 3)));
+            }
             await TuneCoreAsync(TuneMode.Quick, broken, broken, null).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -956,7 +985,7 @@ public sealed class RaffertyCore : IAsyncDisposable
 
     private NetworkMemory? Memory() => _state.Networks.GetValueOrDefault(_networkId);
 
-    private void Notify(string kind, string text) => Noticed?.Invoke(new Notice(kind, text));
+    public void Notify(string kind, string text) => Noticed?.Invoke(new Notice(kind, text));
 
     private void Publish() => Changed?.Invoke(Snapshot());
 

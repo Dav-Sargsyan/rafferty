@@ -14,7 +14,7 @@ namespace Rafferty2.Core;
 public sealed record ProbeHost(string Host, int ReadBytes = 0, bool Browser = false);
 
 /// <summary>A service as the user sees it. <see cref="Group"/> links it to a tuning group; null marks a control target.</summary>
-/// <param name="Playback">Video only: ask for more after pauses, the way a player does. Takes about twenty seconds.</param>
+/// <param name="Playback">YouTube only: ask for more after pauses, the way a player and an open page do. Takes about twenty seconds.</param>
 public sealed record ProbeTarget(string Id, string Name, IReadOnlyList<ProbeHost> Hosts, string? Group, bool Playback = false);
 
 public static class ProbeTargets
@@ -91,12 +91,15 @@ public sealed record TargetReport(string Id, string Name, ServiceHealth Health, 
 /// <param name="VideoBytes">How much to download from the video servers.</param>
 public sealed record ProbeOptions(TimeSpan Handshake, TimeSpan Stall, TimeSpan Download, int VideoBytes)
 {
+    /// <summary>One service after another, so that the check does not disturb a call or a game.</summary>
+    public bool Quiet { get; init; }
+
     private const int VideoFile = 3 * 1024 * 1024;
 
     public static readonly ProbeOptions Normal = new(TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(12), VideoFile);
 
     /// <summary>The quiet check every ten minutes: a small download that does not eat the user's traffic.</summary>
-    public static readonly ProbeOptions Background = Normal with { VideoBytes = 256 * 1024 };
+    public static readonly ProbeOptions Background = Normal with { VideoBytes = 256 * 1024, Quiet = true };
 
     /// <summary>Shorter waits while tuning: a blocked handshake shows up as a stall within a few seconds.</summary>
     public static readonly ProbeOptions Tuning = new(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(8), VideoFile);
@@ -124,6 +127,12 @@ public sealed class Probe
         using var tls12 = CreateClient(SslProtocols.Tls12, options);
         using var tls13 = CreateClient(SslProtocols.Tls13, options);
         var list = targets.ToArray();
+        if (options.Quiet && list.Length > 1)
+        {
+            var reports = new List<TargetReport>();
+            foreach (var target in list) reports.AddRange(await RunAsync([target], progress, token, options).ConfigureAwait(false));
+            return reports;
+        }
         var hostTasks = list.SelectMany(target => target.Hosts.Select(async host =>
         {
             var running = new List<Task<ProtocolCheck>>();
@@ -131,6 +140,10 @@ public sealed class Probe
             running.Add(CheckAsync(tls12, "TLS 1.2", Tls13Supported ? host with { ReadBytes = 0 } : host, options, token));
             if (host.Browser) running.Add(BrowserHello.CheckAsync(host.Host, options.Handshake, token));
             var checks = await Task.WhenAll(running).ConfigureAwait(false);
+            // An open page keeps one connection and comes back to it with every click.
+            if (target.Playback && host.Browser && checks.All(c => c.Outcome == CheckOutcome.Ok)
+                && await VideoProbe.WatchAsync(host.Host, i => new HttpRequestMessage(HttpMethod.Get, $"https://{host.Host}{(i == 0 ? "/" : "/generate_204")}"), options, token, "Сайт зависнет").ConfigureAwait(false) is { } watched)
+                checks = [.. checks, watched];
             var result = new HostCheck(target.Id, host.Host, checks);
             progress?.Report(result);
             return result;

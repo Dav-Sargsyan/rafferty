@@ -75,6 +75,19 @@ public sealed class TwitchTests
     }
 
     [Fact]
+    public async Task SearchStopsWhenTheEngineDoesNotStartAtAll()
+    {
+        var starts = 0;
+        var tuner = new AutoTuner((_, _) => { starts++; throw new InvalidOperationException("Работает другая программа обхода"); },
+            (_, _) => throw new InvalidOperationException("must not be checked"),
+            Library, new AppLog(Path.Combine(Path.GetTempPath(), "rafferty-tests-" + Guid.NewGuid().ToString("N"))));
+        var request = new TuneRequest(Library.Default, TuneGroups.All.ToDictionary(g => g, Library.Candidates), TuneMode.Quick);
+        var problem = await Assert.ThrowsAsync<InvalidOperationException>(() => tuner.RunAsync(request, new SyncProgress<TuneRound>(_ => { }), CancellationToken.None));
+        Assert.Contains("другая программа", problem.Message);
+        Assert.Equal(3, starts);
+    }
+
+    [Fact]
     public void TheSpeedFileIsFoundOnThePage()
     {
         Assert.Equal("https://assets.twitch.tv/assets/nomodulePolyfills-5b9e5fd5fe9dac64283b.js",

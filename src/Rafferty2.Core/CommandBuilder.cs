@@ -7,7 +7,6 @@ namespace Rafferty2.Core;
 public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, string listsDir)
 {
     public const string BaseTcpPorts = "80,443,2053,2083,2087,2096,8443";
-    public const string BaseUdpPorts = "443,19294-19344,50000-50100";
     public const string VoicePorts = "19294-19344,50000-50100";
     public const string DiscordMediaPorts = "2053,2083,2087,2096,8443";
 
@@ -18,9 +17,30 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
 
     public TechniqueLibrary Library => library;
 
-    /// <summary>Other ways in for a video server that does not answer with the chosen alt, each built on a different idea.</summary>
+    /// <summary>Other ways in for a YouTube server that does not answer with the chosen alt, each built on a different idea.</summary>
     private static readonly string[] SpareVideo = ["twin-reverse", "scatter", "twin-md5", "twin"];
     private const int SpareTurns = 3;
+
+    /// <summary>
+    /// Every packet that is captured takes a trip through the engine and waits for the processor there.
+    /// The alts only need the packets that open a QUIC connection, so nothing else is taken.
+    /// </summary>
+    internal const string QuicCapture = "(outbound and udp.DstPort==443 and udp.PayloadLength>=1000 and udp.Payload[0]>=0xC0)";
+
+    /// <summary>The same for Discord: only its two kinds of service packets are taken, never the sound or a screen share.</summary>
+    internal static string VoiceCapture(Technique voice)
+    {
+        var ports = string.Join(" or ", (voice.Ports ?? VoicePorts).Split(',').Select(range =>
+        {
+            var ends = range.Split('-');
+            return ends.Length == 1 ? $"udp.DstPort=={ends[0]}" : $"(udp.DstPort>={ends[0]} and udp.DstPort<={ends[1]})";
+        }));
+        // An alt that works on unknown packets has to see them; sound and video are still easy to tell by the first byte.
+        var packets = voice.Range is not null
+            ? "udp.Payload[0]<0x80 or udp.Payload[0]>=0xC0"
+            : "(udp.PayloadLength==74 and udp.Payload32[0]==0x00010046) or (udp.PayloadLength>=20 and udp.Payload32[1]==0x2112A442)";
+        return $"(outbound and ({ports}) and ({packets}))";
+    }
 
     /// <param name="tuning">While tuning every alt is judged on its own, so frozen connections are not helped along.</param>
     public IReadOnlyList<string> Build(Recipe recipe, AppSettings settings, bool tuning = false)
@@ -40,8 +60,10 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
         var args = new List<string>
         {
             $"--wf-tcp-out={Join(BaseTcpPorts, gameTcpPorts)}",
-            $"--wf-udp-out={Join(Join(BaseUdpPorts, voice.Ports), gameUdpPorts)}",
+            $"--wf-raw-part={QuicCapture}",
+            $"--wf-raw-part={VoiceCapture(voice)}",
         };
+        if (gameUdpPorts is not null) args.Add($"--wf-udp-out={gameUdpPorts}");
 
         var window = settings.YoutubeWs == YoutubeWsMode.On;
         if (window)
@@ -68,19 +90,8 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
             args.AddRange(["--payload=all", "--in-range=-s1", "--lua-desync=wssize_first_retry", "--lua-desync=wssize_compensate",
                 "--in-range=x", "--lua-desync=wssize:wsize=1:scale=1"]);
         args.AddRange(Calls(video.Pre.Select(ZeroIpId)));
-        if (settings.ReviveVideo && !tuning)
-        {
-            var turns = new[] { video }.Concat(SpareVideo.Where(id => id != video.Id).Take(SpareTurns).Select(library.Tls)).ToArray();
-            args.Add("--payload=all");
-            args.Add($"--lua-desync=revive:turns={turns.Length}");
-            args.Add("--payload=tls_client_hello");
-            args.AddRange(Calls(turns.SelectMany((t, i) => t.Tls.Select(c => Turn(i + 1, ZeroIpId(c))))));
-        }
-        else
-        {
-            args.Add("--payload=tls_client_hello");
-            args.AddRange(Calls(video.Tls.Select(ZeroIpId)));
-        }
+        var revive = settings.ReviveVideo && !tuning;
+        AddYoutubeTechnique(args, video, revive ? "group=video" : null);
 
         Profile(args, "YoutubeQuic", ["--filter-udp=443", $"--hostlist={List(ListFiles.Youtube)}"]);
         args.Add("--payload=quic_initial");
@@ -129,8 +140,7 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
 
         Profile(args, "Youtube", ["--filter-tcp=443", $"--hostlist={List(ListFiles.Youtube)}"]);
         args.AddRange(Calls(youtube.Pre.Select(ZeroIpId)));
-        args.Add("--payload=tls_client_hello");
-        args.AddRange(Calls(youtube.Tls.Select(ZeroIpId)));
+        AddYoutubeTechnique(args, youtube, revive ? "group=site:norest" : null);
 
         Profile(args, "Sites", ["--filter-tcp=80,443", $"--hostlist={List(ListFiles.Sites)}", $"--hostlist={List(ListFiles.MySites)}", "--import=h"]);
         AddTcpTechnique(args, sites);
@@ -160,6 +170,22 @@ public sealed class CommandBuilder(TechniqueLibrary library, string luaDir, stri
             args.AddRange(Calls(gameUdp.Actions));
         }
         return args;
+    }
+
+    /// <param name="revive">Arguments of "revive" (see rafferty-desync.lua), or null to leave frozen connections alone.</param>
+    private void AddYoutubeTechnique(List<string> args, Technique technique, string? revive)
+    {
+        if (revive is null)
+        {
+            args.Add("--payload=tls_client_hello");
+            args.AddRange(Calls(technique.Tls.Select(ZeroIpId)));
+            return;
+        }
+        var turns = new[] { technique }.Concat(SpareVideo.Where(id => id != technique.Id).Take(SpareTurns).Select(library.Tls)).ToArray();
+        args.Add("--payload=all");
+        args.Add($"--lua-desync=revive:turns={turns.Length}:{revive}");
+        args.Add("--payload=tls_client_hello");
+        args.AddRange(Calls(turns.SelectMany((t, i) => t.Tls.Select(c => Turn(i + 1, ZeroIpId(c))))));
     }
 
     private static void AddTcpTechnique(List<string> args, Technique technique)

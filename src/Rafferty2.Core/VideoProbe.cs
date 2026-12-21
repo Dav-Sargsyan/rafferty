@@ -49,13 +49,13 @@ public static partial class VideoProbe
 
         var nearest = await NearestAsync(client, options, token).ConfigureAwait(false);
         var watching = playback && _file is { } file
-            ? WatchAsync(FrontHost, () => Request(file.Path), options, token)
+            ? WatchAsync(FrontHost, _ => Request(file.Path), options, token)
             : Task.FromResult<ProtocolCheck?>(null);
         var servers = await Task.WhenAll(nearest.Select(async host =>
         {
             var first = await BrowserHello.CheckAsync(host, options.Handshake, token).ConfigureAwait(false);
             var later = playback && first.Outcome == CheckOutcome.Ok
-                ? await WatchAsync(host, () => new HttpRequestMessage(HttpMethod.Get, $"https://{host}/generate_204"), options, token).ConfigureAwait(false)
+                ? await WatchAsync(host, _ => new HttpRequestMessage(HttpMethod.Get, $"https://{host}/generate_204"), options, token).ConfigureAwait(false)
                 : null;
             return new HostCheck(TargetId, host, later is null ? [first] : [first, later]);
         })).ConfigureAwait(false);
@@ -68,7 +68,7 @@ public static partial class VideoProbe
     }
 
     /// <summary>Asks one server several times over one connection, with a player's pauses in between.</summary>
-    private static async Task<ProtocolCheck?> WatchAsync(string host, Func<HttpRequestMessage> request, ProbeOptions options, CancellationToken token)
+    internal static async Task<ProtocolCheck?> WatchAsync(string host, Func<int, HttpRequestMessage> request, ProbeOptions options, CancellationToken token, string trouble = "Видео остановится")
     {
         const string protocol = "Просмотр";
         using var player = Probe.CreatePlayer(options);
@@ -80,10 +80,10 @@ public static partial class VideoProbe
             await Probe.SpeedGate.WaitAsync(token).ConfigureAwait(false);
             ProtocolCheck check;
             // Read to the end, or the connection would not be used again.
-            try { check = await Probe.DownloadAsync(player, protocol, request(), int.MaxValue, options, token, keep: true).ConfigureAwait(false); }
+            try { check = await Probe.DownloadAsync(player, protocol, request(i), int.MaxValue, options, token, keep: true).ConfigureAwait(false); }
             finally { Probe.SpeedGate.Release(); }
             if (check.Outcome is not (CheckOutcome.Ok or CheckOutcome.Slow))
-                return check with { Detail = i == 0 ? check.Detail : $"Видео остановится: сервер перестал отвечать через {timer.Elapsed.TotalSeconds:0} с", Outcome = i == 0 ? check.Outcome : CheckOutcome.Stalled };
+                return check with { Detail = i == 0 ? check.Detail : $"{trouble}: сервер перестал отвечать через {timer.Elapsed.TotalSeconds:0} с", Outcome = i == 0 ? check.Outcome : CheckOutcome.Stalled };
             if (check.Outcome == CheckOutcome.Slow) return check;
             latency ??= check.LatencyMs;
         }
@@ -119,7 +119,7 @@ public static partial class VideoProbe
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (_nearest is { } cache && cache.At > DateTimeOffset.Now.AddHours(-1)) return cache.Hosts;
+            if (_nearest is { } cache && cache.At > DateTimeOffset.Now.AddHours(options.Quiet ? -24 : -1)) return cache.Hosts;
             var pages = await Task.WhenAll(Videos.Select(v => GetTextAsync(client, $"/watch?v={v}", options, token))).ConfigureAwait(false);
             var hosts = Servers(pages.Select(p => p.Text is null ? [] : VideoHosts(p.Text)));
             _nearest = (DateTimeOffset.Now, hosts);

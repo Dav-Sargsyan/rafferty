@@ -30,7 +30,10 @@ public sealed class CommandBuilderTests
         var args = Builder.Build(Library.Default, new AppSettings { GameFilter = GameFilterMode.Off, IpSet = IpSetMode.None, YoutubeWs = YoutubeWsMode.Off });
         Assert.Equal(["YoutubeVideo", "YoutubeQuic", "TwitchQuic", "Twitch", "Quic", "Voice", "DiscordMedia", "Youtube", "Sites"], Profiles(args));
         Assert.Equal($"--wf-tcp-out={CommandBuilder.BaseTcpPorts}", args[0]);
-        Assert.Equal($"--wf-udp-out={CommandBuilder.BaseUdpPorts}", args[1]);
+        Assert.Equal($"--wf-raw-part={CommandBuilder.QuicCapture}", args[1]);
+        Assert.Contains("50000", args[2]);
+        // No UDP port is captured whole: sound and games pass by the engine.
+        Assert.DoesNotContain(args, a => a.StartsWith("--wf-udp-out", StringComparison.Ordinal));
         Assert.DoesNotContain(args, a => a.Contains("wssize", StringComparison.Ordinal));
     }
 
@@ -65,7 +68,7 @@ public sealed class CommandBuilderTests
         foreach (var alt in Library.Candidates(TuneGroups.Video))
         {
             var video = ProfileArgs(Builder.Build(Library.Default with { Video = alt.Id }, new AppSettings()), "YoutubeVideo").ToList();
-            var revive = video.IndexOf("--lua-desync=revive:turns=4");
+            var revive = video.IndexOf("--lua-desync=revive:turns=4:group=video");
             Assert.True(revive > 0);
             Assert.Equal("--payload=all", video[revive - 1]);
             Assert.Equal("--payload=tls_client_hello", video[revive + 1]);
@@ -115,7 +118,8 @@ public sealed class CommandBuilderTests
     {
         var recipe = Library.Default with { Youtube = "overlap", Sites = "overlap" };
         var args = Builder.Build(recipe, new AppSettings());
-        Assert.Contains("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero", ProfileArgs(args, "Youtube"));
+        Assert.Contains("--lua-desync=turn:n=1:run=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero", ProfileArgs(args, "Youtube"));
+        Assert.Contains("--lua-desync=revive:turns=4:group=site:norest", ProfileArgs(args, "Youtube"));
         Assert.Contains("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google", ProfileArgs(args, "Sites"));
         Assert.Equal("fake:ip_id=rnd", CommandBuilder.ZeroIpId("fake:ip_id=rnd"));
     }
@@ -156,7 +160,7 @@ public sealed class CommandBuilderTests
     {
         var args = Builder.Build(Library.Default with { Voice = "voice-all-ports" }, new AppSettings());
         Assert.Contains("--filter-udp=19294-19344,50000-65535", ProfileArgs(args, "Voice"));
-        Assert.Contains("50000-65535", args[1]);
+        Assert.Contains("udp.DstPort<=65535", args[2]);
         Assert.Contains($"--filter-udp={CommandBuilder.VoicePorts}", ProfileArgs(Builder.Build(Library.Default, new AppSettings()), "Voice"));
     }
 
@@ -169,7 +173,7 @@ public sealed class CommandBuilderTests
         Assert.Contains("--filter-udp=27000-27100", game);
         Assert.Contains(@"--ipset=C:\data\lists\ip-ranges.txt", game);
         Assert.Contains("--out-range=-n2", game);
-        Assert.Equal($"--wf-udp-out={CommandBuilder.BaseUdpPorts},27000-27100", args[1]);
+        Assert.Equal("--wf-udp-out=27000-27100", args[3]);
     }
 
     [Fact]

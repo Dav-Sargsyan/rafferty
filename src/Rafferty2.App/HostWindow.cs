@@ -115,6 +115,7 @@ internal sealed class HostWindow
                 _web?.Reload();
         };
         _web.Navigate($"{Origin}/index.html");
+        SetPageActive(IsVisible);
     }
 
     /// <summary>Sends a message to the page. Safe to call from any thread.</summary>
@@ -133,11 +134,25 @@ internal sealed class HostWindow
     {
         if (IsIconic(Handle)) ShowWindow(Handle, SW_RESTORE);
         else ShowWindow(Handle, IsVisible ? SW_SHOW : SW_SHOWNORMAL);
+        SetPageActive(true);
         SetForegroundWindow(Handle);
         _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
     }
 
-    public void Hide() => ShowWindow(Handle, SW_HIDE);
+    public void Hide()
+    {
+        ShowWindow(Handle, SW_HIDE);
+        SetPageActive(false);
+    }
+
+    /// <summary>In the tray or minimized the page draws nothing and gives its memory back.</summary>
+    private void SetPageActive(bool active)
+    {
+        if (_controller is null || _web is null) return;
+        _controller.IsVisible = active;
+        _web.MemoryUsageTargetLevel = active ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
+    }
+
     public void Minimize() => ShowWindow(Handle, SW_MINIMIZE);
     public void ToggleMaximize() => ShowWindow(Handle, IsZoomed(Handle) ? SW_RESTORE : SW_MAXIMIZE);
     public bool Maximized => IsZoomed(Handle);
@@ -267,7 +282,7 @@ internal sealed class HostWindow
             }
             case WM_SIZE:
                 Resize();
-                if (_controller is not null) _controller.IsVisible = wParam != SIZE_MINIMIZED;
+                SetPageActive(wParam != SIZE_MINIMIZED && IsVisible);
                 var maximized = wParam == SIZE_MAXIMIZED;
                 if (wParam != SIZE_MINIMIZED && maximized != _maximized)
                 {

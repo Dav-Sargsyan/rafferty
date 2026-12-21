@@ -52,7 +52,7 @@ public sealed class Engine : IAsyncDisposable
                 throw new InvalidOperationException("Служба «Base Filtering Engine» (BFE) остановлена. Без неё перехват трафика невозможен.");
             var foreign = FindForeignEngines(_paths.Engine);
             if (foreign.Count > 0)
-                throw new InvalidOperationException($"Уже запущен другой обход: {string.Join(", ", foreign)}. Остановите его: «Диагностика» → «Исправить».");
+                throw new InvalidOperationException(ForeignMessage(foreign));
             if (!File.Exists(_paths.Engine)) throw new FileNotFoundException("Файл движка не найден. Перезапустите программу.", _paths.Engine);
 
             var info = new ProcessStartInfo(_paths.Engine)
@@ -78,6 +78,8 @@ public sealed class Engine : IAsyncDisposable
             _lastEngineError = null;
             if (!process.Start()) throw new InvalidOperationException("Движок не запустился.");
             try { _job.Add(process); } catch (Exception ex) { _log.Warning($"Не удалось привязать движок к приложению: {ex.Message}"); }
+            // Packets wait for the engine. A game that takes the whole processor must not make them wait longer.
+            WindowsSystem.KeepResponsive(process);
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             _process = process;
@@ -125,6 +127,19 @@ public sealed class Engine : IAsyncDisposable
             _gate.Release();
         }
     }
+
+    /// <summary>How much processor time the engine has used, for the report.</summary>
+    public TimeSpan? ProcessorTime
+    {
+        get
+        {
+            try { return _process?.TotalProcessorTime; }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+        }
+    }
+
+    public static string ForeignMessage(IEnumerable<string> engines) =>
+        $"Работает другая программа обхода: {string.Join(", ", engines)}. Вдвоём они мешают друг другу. Закройте её: «Диагностика» → «Закрыть их».";
 
     public static IReadOnlyList<string> FindForeignEngines(string? ownExecutable = null)
     {
@@ -186,6 +201,8 @@ public sealed class Engine : IAsyncDisposable
     /// <summary>What our own Lua functions report while the engine runs, in plain words.</summary>
     internal static string? Explain(string line) => line.Trim().Split(' ') switch
     {
+        ["@rafferty", "revive", var state, var host, var turn] when !host.EndsWith("googlevideo.com", StringComparison.Ordinal) =>
+            $"YouTube {(state == "stalled" ? "завис, соединение открыто заново" : "не ответил, пробуем иначе")}: {host}, способ {turn}.",
         ["@rafferty", "revive", "stalled", var host, var turn] => $"Видео зависло посреди просмотра, соединение открыто заново: {host}, способ {turn}.",
         ["@rafferty", "revive", "silent", var host, var turn] => $"Видеосервер не ответил, пробуем иначе: {host}, способ {turn}.",
         _ => null,
