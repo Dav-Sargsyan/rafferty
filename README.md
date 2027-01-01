@@ -51,4 +51,6 @@ dotnet publish src/Rafferty2.App -c Release -r win-x64 -p:Platform=x64 -o publis
 
 ## Rafferty 1.x
 
+К релизу прикладываются оба файла из `publish`: `Rafferty.exe` и `Rafferty.exe.sha256`. По второму программа проверяет скачанное обновление.
+
 Код старой версии 1.x лежит в ветке `v1`. Готовые сборки 1.x — в релизах GitHub.

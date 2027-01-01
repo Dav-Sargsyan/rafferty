@@ -48,6 +48,14 @@
     </ItemGroup>
   </Target>
 
+  <!-- Goes into every release next to the program: the updater reads the hash from it. -->
+  <Target Name="WriteHash" AfterTargets="Publish">
+    <GetFileHash Files="$(PublishDir)Rafferty.exe" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="ProgramHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(PublishDir)Rafferty.exe.sha256" Lines="$(ProgramHash.ToLowerInvariant())  Rafferty.exe" Overwrite="true" />
+  </Target>
+
   <!-- The React UI is built by Vite and embedded into the executable. -->
   <Target Name="BuildUi" BeforeTargets="PrepareForBuild" Condition="'$(SkipUiBuild)' != 'true' And ('$(Configuration)' == 'Release' Or !Exists('$(UiDir)dist\index.html'))">
     <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(UiDir)" Condition="!Exists('$(UiDir)node_modules')" />

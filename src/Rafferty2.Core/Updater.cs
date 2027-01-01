@@ -33,6 +33,7 @@ public sealed class Updater
     private const string AssetName = "Rafferty.exe";
     private const long MaxSize = 200L * 1024 * 1024;
     private static readonly TimeSpan Stall = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PageTimeout = TimeSpan.FromSeconds(15);
 
     private readonly string _target;
     private readonly string _recordFile;
@@ -63,10 +64,7 @@ public sealed class Updater
             if (Info.State == UpdateState.Ready) return;
             Set(new(UpdateState.Checking));
             using var client = _createClient();
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            cts.CancelAfter(Stall);
-            var json = await client.GetStringAsync($"https://api.github.com/repos/{Repository}/releases/latest", cts.Token).ConfigureAwait(false);
-            if (Parse(json) is not { } release || release.Version <= _current)
+            if (await FindAsync(client, token).ConfigureAwait(false) is not { } release || release.Version <= _current)
             {
                 Set(new(UpdateState.Idle, Message: "У вас последняя версия."));
                 return;
@@ -97,6 +95,56 @@ public sealed class Updater
         }
     }
 
+    /// <summary>
+    /// GitHub answers only 60 questions an hour from one address through its API, and providers often put
+    /// hundreds of people behind one. The ordinary release pages have no such limit, so they are asked
+    /// first, and the API only when they do not tell enough.
+    /// </summary>
+    private async Task<Release?> FindAsync(HttpClient client, CancellationToken token)
+    {
+        try
+        {
+            using var page = CancellationTokenSource.CreateLinkedTokenSource(token);
+            page.CancelAfter(PageTimeout);
+            using var head = new HttpRequestMessage(HttpMethod.Head, $"https://github.com/{Repository}/releases/latest");
+            using var latest = await client.SendAsync(head, page.Token).ConfigureAwait(false);
+            // The page sends on to the one of the newest version.
+            if (latest.IsSuccessStatusCode && TagOf(latest.RequestMessage?.RequestUri) is var (tag, version))
+            {
+                if (version <= _current) return new(version, "", "", 0);
+                var url = $"https://github.com/{Repository}/releases/download/{tag}/{AssetName}";
+                using var sums = await client.GetAsync($"{url}.sha256", page.Token).ConfigureAwait(false);
+                if (sums.IsSuccessStatusCode && HashOf(await sums.Content.ReadAsStringAsync(page.Token).ConfigureAwait(false)) is { } hash)
+                    return new(version, url, hash, 0);
+            }
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException) { }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        cts.CancelAfter(Stall);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var answer = await client.SendAsync(request, cts.Token).ConfigureAwait(false);
+        answer.EnsureSuccessStatusCode();
+        return Parse(await answer.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false));
+    }
+
+    /// <summary>The tag and version a release page belongs to; null for any other address.</summary>
+    internal static (string Tag, Version Version)? TagOf(Uri? page)
+    {
+        var start = $"https://github.com/{Repository}/releases/tag/";
+        if (page?.AbsoluteUri is not { } address || !address.StartsWith(start, StringComparison.OrdinalIgnoreCase)) return null;
+        var tag = address[start.Length..];
+        return Version.TryParse(tag.TrimStart('v'), out var version) ? (tag, Normalize(version)) : null;
+    }
+
+    /// <summary>Reads the file published next to the program: "hash  name".</summary>
+    internal static string? HashOf(string sums)
+    {
+        var hash = sums.Trim().Split(' ', 2)[0];
+        return hash.Length == 64 && hash.All(char.IsAsciiHexDigit) ? hash.ToLowerInvariant() : null;
+    }
+
     private async Task DownloadAsync(HttpClient client, Release release, string version, CancellationToken token)
     {
         var file = UpdateFile(_target);
@@ -107,6 +155,8 @@ public sealed class Updater
             cts.CancelAfter(Stall);
             using var response = await client.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
+            var size = release.Size > 0 ? release.Size : response.Content.Headers.ContentLength ?? 0;
+            if (size is <= 0 or > MaxSize) throw new InvalidDataException("Сервер обновлений ответил непонятно. Попробую позже.");
             await using var source = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long total = 0;
@@ -120,14 +170,14 @@ public sealed class Updater
                     var read = await source.ReadAsync(buffer, cts.Token).ConfigureAwait(false);
                     if (read == 0) break;
                     total += read;
-                    if (total > release.Size) break;
+                    if (total > size) break;
                     hash.AppendData(buffer, 0, read);
                     await output.WriteAsync(buffer.AsMemory(0, read), cts.Token).ConfigureAwait(false);
-                    var percent = (int)(total * 100 / release.Size);
+                    var percent = (int)(total * 100 / size);
                     if (percent >= shown + 5) Set(new(UpdateState.Downloading, version, shown = percent));
                 }
             }
-            if (total != release.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != release.Sha256)
+            if (total != size || Convert.ToHexStringLower(hash.GetHashAndReset()) != release.Sha256)
                 throw new InvalidDataException("Скачанный файл повреждён и удалён.");
             File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.Hidden);
         }
@@ -138,6 +188,7 @@ public sealed class Updater
         }
     }
 
+    /// <param name="Size">Zero when it is known only from the download itself.</param>
     internal sealed record Release(Version Version, string Url, string Sha256, long Size);
 
     /// <summary>Accepts only a release of this program with a published SHA-256.</summary>
@@ -254,7 +305,6 @@ public sealed class Updater
     {
         var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Rafferty");
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
 

@@ -47,6 +47,77 @@ public sealed class UpdaterTests : IDisposable
         Assert.Null(Updater.TakePending(Paths, Target, new Version(2, 0, 3, 0)));
     }
 
+    /// <summary>GitHub with its API closed for this address: only the ordinary pages answer.</summary>
+    private sealed class Pages(string tag, byte[] file, string? sums, bool api = false) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var address = request.RequestUri!.AbsoluteUri;
+            Asked.Add(address);
+            HttpResponseMessage Answer(HttpStatusCode code, HttpContent? content = null) => new(code) { Content = content, RequestMessage = request };
+            if (request.RequestUri.Host == "api.github.com") return Task.FromResult(api ? Answer(HttpStatusCode.OK, new StringContent(Json(tag, file))) : Answer(HttpStatusCode.Forbidden));
+            if (address.EndsWith("/releases/latest", StringComparison.Ordinal))
+            {
+                request.RequestUri = new Uri($"https://github.com/Dav-Sargsyan/rafferty/releases/tag/{tag}");
+                return Task.FromResult(Answer(HttpStatusCode.OK));
+            }
+            if (address.EndsWith(".sha256", StringComparison.Ordinal)) return Task.FromResult(sums is null ? Answer(HttpStatusCode.NotFound) : Answer(HttpStatusCode.OK, new StringContent(sums)));
+            return Task.FromResult(Answer(HttpStatusCode.OK, new ByteArrayContent(file)));
+        }
+    }
+
+    private async Task<UpdateInfo> CheckAsync(Pages pages)
+    {
+        var updater = new Updater(Paths, Target, new Version(2, 0, 3, 0), new AppLog(Path.Combine(_folder, "logs")), () => new HttpClient(pages));
+        await updater.CheckAsync();
+        return updater.Info;
+    }
+
+    private string Sums => $"{Convert.ToHexStringLower(SHA256.HashData(_release))}  Rafferty.exe\n";
+
+    [Fact]
+    public async Task UpdatesArriveWithoutTheLimitedApi()
+    {
+        var pages = new Pages("v2.1.0", _release, Sums);
+        Assert.Equal(new UpdateInfo(UpdateState.Ready, "2.1.0", 100), await CheckAsync(pages));
+        Assert.DoesNotContain(pages.Asked, a => a.Contains("api.github.com", StringComparison.Ordinal));
+        Assert.Contains("https://github.com/Dav-Sargsyan/rafferty/releases/download/v2.1.0/Rafferty.exe", pages.Asked);
+        Assert.NotNull(Updater.TakePending(Paths, Target, new Version(2, 0, 3)));
+    }
+
+    [Fact]
+    public async Task TheLatestVersionIsRecognisedWithOneQuestion()
+    {
+        var pages = new Pages("v2.0.3", _release, null);
+        Assert.Equal(UpdateState.Idle, (await CheckAsync(pages)).State);
+        Assert.Single(pages.Asked);
+    }
+
+    [Fact]
+    public async Task ReleasesWithoutAHashFileAreStillFoundThroughTheApi()
+    {
+        Assert.Equal(UpdateState.Ready, (await CheckAsync(new Pages("v2.1.0", _release, null, api: true))).State);
+        Assert.Equal(UpdateState.Failed, (await CheckAsync(new Pages("v2.1.0", _release, null))).State);
+    }
+
+    [Fact]
+    public async Task AWrongPublishedHashStopsTheUpdate()
+    {
+        Assert.Equal(UpdateState.Failed, (await CheckAsync(new Pages("v2.1.0", _release, new string('0', 64) + "  Rafferty.exe"))).State);
+        Assert.False(File.Exists(Updater.UpdateFile(Target)));
+    }
+
+    [Fact]
+    public void OnlyThisProgramsReleasePagesCount()
+    {
+        Assert.Equal("v2.1.0", Updater.TagOf(new Uri("https://github.com/Dav-Sargsyan/rafferty/releases/tag/v2.1.0"))?.Tag);
+        Assert.Null(Updater.TagOf(new Uri("https://github.com/someone/rafferty/releases/tag/v2.1.0")));
+        Assert.Null(Updater.TagOf(new Uri("https://github.com/Dav-Sargsyan/rafferty/releases")));
+        Assert.Null(Updater.HashOf("<html>not a hash</html>"));
+    }
+
     [Fact]
     public async Task ADamagedDownloadIsThrownAway()
     {
