@@ -74,16 +74,6 @@ internal static unsafe partial class Native
         public nint hBalloonIcon;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct ICONINFO { public int fIcon; public uint xHotspot, yHotspot; public nint hbmMask, hbmColor; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct BITMAPINFOHEADER
-    {
-        public uint biSize; public int biWidth, biHeight; public ushort biPlanes, biBitCount;
-        public uint biCompression, biSizeImage; public int biXPelsPerMeter, biYPelsPerMeter; public uint biClrUsed, biClrImportant;
-    }
-
     public static nint LoWord(nint value) => (short)(value & 0xFFFF);
     public static nint HiWord(nint value) => (short)((value >> 16) & 0xFFFF);
 
@@ -127,11 +117,8 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "AppendMenuW", StringMarshalling = StringMarshalling.Utf16)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AppendMenu(nint menu, uint flags, nuint id, string? text);
     [LibraryImport("user32.dll")] public static partial int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint hwnd, nint parameters);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DestroyMenu(nint menu);
-    [LibraryImport("user32.dll")] public static partial nint CreateIconIndirect(ICONINFO* info);
+    [LibraryImport("user32.dll")] public static partial nint CreateIconFromResourceEx(byte* bits, uint size, int icon, uint version, int width, int height, uint flags);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DestroyIcon(nint icon);
-    [LibraryImport("gdi32.dll")] public static partial nint CreateDIBSection(nint hdc, BITMAPINFOHEADER* info, uint usage, out void* bits, nint section, uint offset);
-    [LibraryImport("gdi32.dll")] public static partial nint CreateBitmap(int width, int height, uint planes, uint bitCount, void* bits);
-    [LibraryImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DeleteObject(nint obj);
     [LibraryImport("gdi32.dll")] public static partial nint CreateSolidBrush(uint color);
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")] public static partial nint GetModuleHandle(nint name);
     [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool Shell_NotifyIcon(uint message, NOTIFYICONDATAW* data);

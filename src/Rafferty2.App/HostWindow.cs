@@ -44,8 +44,8 @@ internal sealed class HostWindow
                 hbrBackground = CreateSolidBrush((uint)(Background.R | Background.G << 8 | Background.B << 16)),
                 lpszClassName = name,
                 // The SDK stores ApplicationIcon as icon group 32512.
-                hIcon = LoadImage(instance, 32512, 1, 0, 0, 0x8040 /* LR_DEFAULTSIZE | LR_SHARED */),
-                hIconSm = LoadImage(instance, 32512, 1, 16, 16, 0x8000),
+                hIcon = LoadImage(instance, 32512, 1, IconSize(11), IconSize(11), 0x8000 /* LR_SHARED */),
+                hIconSm = LoadImage(instance, 32512, 1, IconSize(49), IconSize(49), 0x8000),
             };
             if (RegisterClassEx(&wc) == 0) throw new InvalidOperationException("Не удалось зарегистрировать окно.");
         }
@@ -138,6 +138,9 @@ internal sealed class HostWindow
         SetForegroundWindow(Handle);
         _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
     }
+
+    /// <summary>11 is the size of the taskbar icon, 49 of the small one; both grow with the screen scale.</summary>
+    private static int IconSize(int metric) => GetSystemMetricsForDpi(metric, GetDpiForSystem());
 
     public void Hide()
     {

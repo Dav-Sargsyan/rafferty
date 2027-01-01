@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using static Rafferty2.App.Native;
 
 namespace Rafferty2.App;
@@ -9,7 +10,7 @@ public sealed record TrayMenuItem(string Text, Action? Action, bool Enabled = tr
     public static readonly TrayMenuItem Separator = new("", null);
 }
 
-/// <summary>A notification-area icon with a drawn lamp that mirrors the bypass state.</summary>
+/// <summary>A notification-area icon with the logo, which mirrors the bypass state.</summary>
 internal sealed unsafe class TrayIcon : IDisposable
 {
     private const uint CallbackMessage = WM_APP + 1;
@@ -125,80 +126,30 @@ internal sealed unsafe class TrayIcon : IDisposable
     {
         if (_icons.TryGetValue(state, out var cached)) return cached;
         var size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
-        return _icons[state] = DrawLamp(size, state);
+        return _icons[state] = Load(size, state);
     }
 
     /// <summary>
-    /// Draws the lamp: a warm glowing disc when the bypass works, a dim ring when it is off,
-    /// a half-lit disc while it is busy and a coral ring when something is wrong.
+    /// The logo mirrors the bypass state: yellow when it works, grey when it is off, yellow from below
+    /// while it is busy and coral when something is wrong.
     /// </summary>
-    internal static nint DrawLamp(int size, TrayState state)
+    private static nint Load(int size, TrayState state)
     {
-        var pixels = RenderLamp(size, state);
-        var header = new BITMAPINFOHEADER { biSize = (uint)sizeof(BITMAPINFOHEADER), biWidth = size, biHeight = -size, biPlanes = 1, biBitCount = 32 };
-        var color = CreateDIBSection(0, &header, 0, out var bits, 0, 0);
-        fixed (uint* source = pixels) Buffer.MemoryCopy(source, bits, pixels.Length * 4L, pixels.Length * 4L);
-        var maskBits = new byte[(size + 15) / 16 * 2 * size];
-        nint mask;
-        fixed (byte* m = maskBits) mask = CreateBitmap(size, size, 1, 1, m);
-        var info = new ICONINFO { fIcon = 1, hbmColor = color, hbmMask = mask };
-        var icon = CreateIconIndirect(&info);
-        DeleteObject(color);
-        DeleteObject(mask);
-        return icon;
+        using var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream($"tray-{state.ToString().ToLowerInvariant()}.ico")!;
+        var file = new byte[stream.Length];
+        stream.ReadExactly(file);
+        var (offset, length) = Pick(file, size);
+        fixed (byte* image = &file[offset]) return CreateIconFromResourceEx(image, (uint)length, 1, 0x00030000, size, size, 0);
     }
 
-    /// <summary>Renders the lamp into straight-alpha BGRA pixels.</summary>
-    internal static uint[] RenderLamp(int size, TrayState state)
+    /// <summary>Finds the picture of this size in an .ico file, or the next larger one. Pictures are stored from small to large.</summary>
+    private static (int Offset, int Length) Pick(ReadOnlySpan<byte> file, int size)
     {
-        var pixels = new uint[size * size];
-        var c = size / 2.0;
-        var outer = size / 2.0 - 0.5;
-        var ringWidth = Math.Max(1.5, size / 9.0);
-        var (r, g, b) = state switch
-        {
-            TrayState.On => (0xFF, 0xC8, 0x61),
-            TrayState.Busy => (0xFF, 0xC8, 0x61),
-            TrayState.Trouble => (0xFF, 0x8A, 0x7A),
-            _ => (0xB9, 0xB0, 0xC6),
-        };
-        for (var y = 0; y < size; y++)
-        {
-            for (var x = 0; x < size; x++)
-            {
-                var dx = x + 0.5 - c;
-                var dy = y + 0.5 - c;
-                var d = Math.Sqrt(dx * dx + dy * dy);
-                var disc = Math.Clamp(outer - d + 0.5, 0, 1);
-                var ring = disc * Math.Clamp(d - (outer - ringWidth) + 0.5, 0, 1);
-                double alpha = state switch
-                {
-                    TrayState.On => disc,
-                    // Lower half lit: the lamp is warming up.
-                    TrayState.Busy => Math.Max(ring, disc * Math.Clamp(dy + 0.5, 0, 1)),
-                    _ => ring,
-                };
-                var a = (uint)Math.Round(alpha * 255);
-                pixels[y * size + x] = a << 24 | (uint)r << 16 | (uint)g << 8 | (uint)b;
-            }
-        }
-        // A darker centre makes the lit lamp read as a lamp, not a dot.
-        if (state == TrayState.On)
-        {
-            var core = size / 6.0;
-            for (var y = 0; y < size; y++)
-            for (var x = 0; x < size; x++)
-            {
-                var dx = x + 0.5 - c;
-                var dy = y + 0.5 - c;
-                var k = Math.Clamp(core - Math.Sqrt(dx * dx + dy * dy) + 0.5, 0, 1);
-                if (k <= 0) continue;
-                var p = pixels[y * size + x];
-                uint Mix(int shift, int to) => (uint)Math.Round(((p >> shift) & 0xFF) * (1 - k) + to * k);
-                pixels[y * size + x] = (p & 0xFF000000) | Mix(16, 0x8A) << 16 | Mix(8, 0x5A) << 8 | Mix(0, 0x12);
-            }
-        }
-        return pixels;
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(file[4..]);
+        var best = 0;
+        while (best < count - 1 && file[6 + best * 16] < size) best++;
+        var entry = file.Slice(6 + best * 16, 16);
+        return (BinaryPrimitives.ReadInt32LittleEndian(entry[12..]), BinaryPrimitives.ReadInt32LittleEndian(entry[8..]));
     }
 
     public void Dispose()
