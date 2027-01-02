@@ -9,7 +9,7 @@ namespace Rafferty2.Core;
 /// <summary>One way to a data center: through the address of Telegram's web version, or straight to it when <see cref="Host"/> is null.</summary>
 internal sealed record TelegramWay(string? Host, IPAddress Address)
 {
-    public override string ToString() => Host is null ? $"напрямую {Address}" : $"{Host} ({Address})";
+    public override string ToString() => Host is null ? L.T($"напрямую {Address}", $"directly {Address}") : $"{Host} ({Address})";
 }
 
 /// <summary>An open connection to one of Telegram's data centers.</summary>

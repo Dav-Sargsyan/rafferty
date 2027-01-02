@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, on } from './bridge';
-import type { HostCheck, LogLine, Notice, NoticeKind, Snapshot, TechniqueCatalog, TuneRound } from './types';
+import { count, lang, setLang, t } from './lang';
+import type { HostCheck, LogLine, Notice, NoticeKind, Snapshot, TargetReport, TechniqueCatalog, TuneRound } from './types';
 
 export interface Toast extends Notice { id: number }
 
@@ -66,12 +67,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   useEffect(() => {
-    void api.getSnapshot().then(setSnapshot);
+    void api.getSnapshot().then(s => { setLang(s.settings.language); setSnapshot(s); });
     void refreshTechniques();
     void api.getLog().then(setLog);
     void api.getWindowState().then(s => setMaximized(s.maximized));
     const offs = [
       on('snapshot', s => {
+        // The whole page is drawn again with the new snapshot, and the alts bring their names from the program.
+        if (s.settings.language !== lang()) { setLang(s.settings.language); void refreshTechniques(); }
         setSnapshot(s);
         if (s.tuning && !wasTuning.current) setTune({ round: null, found: {} });
         if (!s.tuning && wasTuning.current) void refreshTechniques();
@@ -105,17 +108,28 @@ export function techniqueName(catalog: TechniqueCatalog | null, id: string | nul
   return [...catalog.tls, ...catalog.quic, ...catalog.voice, ...catalog.gameUdp].find(t => t.id === id)?.name ?? id;
 }
 
-/** "5 минут назад" style wording. */
+/** Named here by id: a report made before the language was changed still carries its old name. */
+export function serviceName(report: TargetReport): string {
+  switch (report.id) {
+    case 'video': return t('Видео YouTube', 'YouTube video');
+    case 'voice': return t('Голос Discord', 'Discord voice');
+    case 'internet': return t('Интернет', 'Internet');
+    case 'custom': return t('Свои сайты', 'Your sites');
+    default: return report.name;
+  }
+}
+
+/** "5 minutes ago" style wording. */
 export function ago(iso: string | null | undefined): string {
   if (!iso) return '';
   const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (seconds < 60) return 'только что';
+  if (seconds < 60) return t('только что', 'just now');
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')} назад`;
+  if (minutes < 60) return t(`${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')} назад`, `${count(minutes, 'minute')} ago`);
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} ${plural(hours, 'час', 'часа', 'часов')} назад`;
+  if (hours < 24) return t(`${hours} ${plural(hours, 'час', 'часа', 'часов')} назад`, `${count(hours, 'hour')} ago`);
   const days = Math.round(hours / 24);
-  return `${days} ${plural(days, 'день', 'дня', 'дней')} назад`;
+  return t(`${days} ${plural(days, 'день', 'дня', 'дней')} назад`, `${count(days, 'day')} ago`);
 }
 
 export function plural(n: number, one: string, few: string, many: string): string {

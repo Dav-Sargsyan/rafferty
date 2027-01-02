@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../bridge';
+import { count, lang, t } from '../lang';
 import { ago, useStore } from '../store';
 import type { ListInfo, LogLevel, Recipe, SelfTestResult, Settings, TechniqueInfo } from '../types';
 import { ActionButton, Segmented, Toggle } from '../components/Controls';
@@ -7,11 +8,11 @@ import { Icon } from '../components/Icon';
 
 type Section = 'techniques' | 'engine' | 'lists' | 'log';
 
-const SECTIONS: { id: Section; label: string }[] = [
-  { id: 'techniques', label: 'Приёмы' },
-  { id: 'engine', label: 'Движок' },
-  { id: 'lists', label: 'Списки' },
-  { id: 'log', label: 'Журнал' },
+const sections = (): { id: Section; label: string }[] => [
+  { id: 'techniques', label: t('Приёмы', 'Methods') },
+  { id: 'engine', label: t('Движок', 'Engine') },
+  { id: 'lists', label: t('Списки', 'Lists') },
+  { id: 'log', label: t('Журнал', 'Log') },
 ];
 
 export function Pro() {
@@ -20,12 +21,12 @@ export function Pro() {
     <div className="page is-wide">
       <header className="page-head">
         <div>
-          <h1>Для профи</h1>
-          <p className="page-lede">Ручное управление. Если вы не уверены, что делаете, — всё это Rafferty настраивает сам.</p>
+          <h1>{t('Для профи', 'Advanced')}</h1>
+          <p className="page-lede">{t('Ручное управление. Если вы не уверены, что делаете, — всё это Rafferty настраивает сам.', 'Manual control. If you’re not sure what something does, leave it: Rafferty sets all of this up by itself.')}</p>
         </div>
       </header>
-      <nav className="subtabs" aria-label="Разделы для профи">
-        {SECTIONS.map(s => (
+      <nav className="subtabs" aria-label={t('Разделы для профи', 'Advanced sections')}>
+        {sections().map(s => (
           <button key={s.id} type="button" className={s.id === section ? 'is-active' : undefined} aria-current={s.id === section ? 'page' : undefined}
             onClick={() => setSection(s.id)}>{s.label}</button>
         ))}
@@ -38,19 +39,19 @@ export function Pro() {
   );
 }
 
-const SLOTS: { key: keyof Recipe; label: string; hint: string; source: 'tls' | 'quic' | 'voice' | 'gameUdp'; group?: string }[] = [
-  { key: 'youtube', label: 'YouTube (TLS)', hint: 'Сайт, картинки и поиск YouTube', source: 'tls', group: 'youtube' },
-  { key: 'video', label: 'Видео YouTube (TLS)', hint: 'Серверы googlevideo.com', source: 'tls', group: 'video' },
-  { key: 'youtubeQuic', label: 'QUIC для YouTube (UDP 443)', hint: 'Альт 5 выключает QUIC: видео идёт обычным путём, который Rafferty проверяет', source: 'quic' },
-  { key: 'sites', label: 'Сайты и Discord (TLS, HTTP)', hint: 'Discord, свои сайты и встроенный список', source: 'tls', group: 'sites' },
-  { key: 'twitch', label: 'Twitch (TLS)', hint: 'Сайт и серверы стримов. С любым альтом QUIC для Twitch выключен', source: 'tls', group: 'twitch' },
-  { key: 'quic', label: 'QUIC для остальных сайтов (UDP 443)', hint: 'Быстрый протокол Discord и других сайтов', source: 'quic' },
-  { key: 'voice', label: 'Голос Discord (UDP)', hint: 'Голосовые каналы и звонки', source: 'voice', group: 'voice' },
-  { key: 'gameUdp', label: 'Игры (UDP)', hint: 'Работает при включённом режиме для игр', source: 'gameUdp' },
+const slots = (): { key: keyof Recipe; label: string; hint: string; source: 'tls' | 'quic' | 'voice' | 'gameUdp'; group?: string }[] => [
+  { key: 'youtube', label: 'YouTube (TLS)', hint: t('Сайт, картинки и поиск YouTube', 'The YouTube site, images and search'), source: 'tls', group: 'youtube' },
+  { key: 'video', label: t('Видео YouTube (TLS)', 'YouTube video (TLS)'), hint: t('Серверы googlevideo.com', 'The googlevideo.com servers'), source: 'tls', group: 'video' },
+  { key: 'youtubeQuic', label: t('QUIC для YouTube (UDP 443)', 'QUIC for YouTube (UDP 443)'), hint: t('Альт 5 выключает QUIC: видео идёт обычным путём, который Rafferty проверяет', 'Alt 5 turns QUIC off: video takes the ordinary route, which Rafferty can test'), source: 'quic' },
+  { key: 'sites', label: t('Сайты и Discord (TLS, HTTP)', 'Sites and Discord (TLS, HTTP)'), hint: t('Discord, свои сайты и встроенный список', 'Discord, your own sites and the built-in list'), source: 'tls', group: 'sites' },
+  { key: 'twitch', label: 'Twitch (TLS)', hint: t('Сайт и серверы стримов. С любым альтом QUIC для Twitch выключен', 'The site and stream servers. With any alt, QUIC is off for Twitch'), source: 'tls', group: 'twitch' },
+  { key: 'quic', label: t('QUIC для остальных сайтов (UDP 443)', 'QUIC for other sites (UDP 443)'), hint: t('Быстрый протокол Discord и других сайтов', 'The fast protocol used by Discord and other sites'), source: 'quic' },
+  { key: 'voice', label: t('Голос Discord (UDP)', 'Discord voice (UDP)'), hint: t('Голосовые каналы и звонки', 'Voice channels and calls'), source: 'voice', group: 'voice' },
+  { key: 'gameUdp', label: t('Игры (UDP)', 'Games (UDP)'), hint: t('Работает при включённом режиме для игр', 'Works when game mode is on'), source: 'gameUdp' },
 ];
 
-function verdictText(t: TechniqueInfo, group?: string) {
-  const v = group ? t.verdicts[group] : undefined;
+function verdictText(technique: TechniqueInfo, group?: string) {
+  const v = group ? technique.verdicts[group] : undefined;
   return v ? ` — ${v.passed}/${v.total}` : '';
 }
 
@@ -60,21 +61,21 @@ function Techniques() {
   const manual = snapshot.manual;
   const recipe = snapshot.recipe;
   const setSlot = (key: keyof Recipe, id: string) => void run(() => api.setManualRecipe({ ...recipe, [key]: id }));
-  const tested = techniques.tls.filter(t => Object.keys(t.verdicts).length > 0);
+  const tested = techniques.tls.filter(x => Object.keys(x.verdicts).length > 0);
 
   return (
     <>
       <section className="panel">
-        <Toggle label="Выбирать приёмы вручную" checked={manual}
-          hint={manual ? 'Автоподбор и автопочинка не меняют ваш выбор.' : 'Сейчас приёмы выбирает Rafferty: подбор, сторож и «Что-то не работает?» меняют их сами.'}
+        <Toggle label={t('Выбирать приёмы вручную', 'Choose methods by hand')} checked={manual}
+          hint={manual ? t('Автоподбор и автопочинка не меняют ваш выбор.', 'Automatic tuning and repair won’t change your choice.') : t('Сейчас приёмы выбирает Rafferty: подбор, сторож и «Что-то не работает?» меняют их сами.', 'Rafferty is choosing now: tuning, the watchdog and “Something not working?” change them on their own.')}
           onChange={v => void run(() => api.setManualRecipe(v ? recipe : null))} />
         <div className="recipe">
-          {SLOTS.map(slot => (
+          {slots().map(slot => (
             <label key={slot.key} className="recipe-slot">
               <span className="recipe-label">{slot.label}<span className="recipe-hint">{slot.hint}</span></span>
               <select className="select" value={recipe[slot.key]} disabled={!manual} onChange={e => setSlot(slot.key, e.target.value)}>
-                {techniques[slot.source].filter(t => !slot.group || t.groups.includes(slot.group)).map(t => (
-                  <option key={t.id} value={t.id}>{t.name}{verdictText(t, slot.group)}</option>
+                {techniques[slot.source].filter(x => !slot.group || x.groups.includes(slot.group)).map(x => (
+                  <option key={x.id} value={x.id}>{x.name}{verdictText(x, slot.group)}</option>
                 ))}
               </select>
             </label>
@@ -82,26 +83,26 @@ function Techniques() {
         </div>
         <div className="button-row">
           <button type="button" className="button" disabled={snapshot.activity !== null || manual} onClick={() => void run(() => api.tune('full'))}>
-            <Icon name="refresh" /> Полный перебор всех приёмов
+            <Icon name="refresh" /> {t('Полный перебор всех приёмов', 'Try every method')}
           </button>
-          <span className="panel-meta">{snapshot.tunedAt ? `Последний подбор ${ago(snapshot.tunedAt)}` : 'На этой сети подбора ещё не было'}</span>
+          <span className="panel-meta">{snapshot.tunedAt ? t(`Последний подбор ${ago(snapshot.tunedAt)}`, `Last tuned ${ago(snapshot.tunedAt)}`) : t('На этой сети подбора ещё не было', 'Not tuned on this network yet')}</span>
         </div>
       </section>
 
       <section className="panel">
-        <h2>Результаты на этой сети</h2>
-        {tested.length === 0 ? <p className="empty">Здесь появятся результаты подбора: сколько адресов открылось с каждым приёмом.</p> : (
+        <h2>{t('Результаты на этой сети', 'Results on this network')}</h2>
+        {tested.length === 0 ? <p className="empty">{t('Здесь появятся результаты подбора: сколько адресов открылось с каждым приёмом.', 'Tuning results will appear here: how many addresses opened with each method.')}</p> : (
           <table className="data-table">
-            <thead><tr><th>Приём</th><th>YouTube</th><th>Видео</th><th>Twitch</th><th>Сайты и Discord</th><th>Что делает</th></tr></thead>
+            <thead><tr><th>{t('Приём', 'Method')}</th><th>YouTube</th><th>{t('Видео', 'Video')}</th><th>Twitch</th><th>{t('Сайты и Discord', 'Sites and Discord')}</th><th>{t('Что делает', 'What it does')}</th></tr></thead>
             <tbody>
-              {tested.map(t => (
-                <tr key={t.id}>
-                  <td className="nowrap">{t.name}</td>
+              {tested.map(x => (
+                <tr key={x.id}>
+                  <td className="nowrap">{x.name}</td>
                   {['youtube', 'video', 'twitch', 'sites'].map(g => {
-                    const v = t.verdicts[g];
-                    return <td key={g} className={`nowrap ${v ? (v.ratio === 1 ? 'is-ok' : v.ratio > 0 ? 'is-warn' : 'is-bad') : 'is-muted'}`}>{v ? `${v.passed}/${v.total}${v.mbps ? `, ${v.mbps.toFixed(0)} Мбит/с` : v.ratio > 0 ? `, ${Math.round(v.latencyMs)} мс` : ''}` : '—'}</td>;
+                    const v = x.verdicts[g];
+                    return <td key={g} className={`nowrap ${v ? (v.ratio === 1 ? 'is-ok' : v.ratio > 0 ? 'is-warn' : 'is-bad') : 'is-muted'}`}>{v ? `${v.passed}/${v.total}${v.mbps ? `, ${v.mbps.toFixed(0)} ${t('Мбит/с', 'Mbps')}` : v.ratio > 0 ? `, ${Math.round(v.latencyMs)} ${t('мс', 'ms')}` : ''}` : '—'}</td>;
                   })}
-                  <td className="is-muted">{t.about}</td>
+                  <td className="is-muted">{x.about}</td>
                 </tr>
               ))}
             </tbody>
@@ -126,42 +127,42 @@ function Engine() {
   return (
     <>
       <section className="panel">
-        <h2>Параметры движка</h2>
+        <h2>{t('Параметры движка', 'Engine options')}</h2>
         <div className="setting">
-          <div className="setting-text"><span className="setting-label">Окно TCP для видео YouTube</span><span className="setting-hint">Сервер googlevideo.com отвечает маленькими порциями, поверх подобранного альта для видео. Помогает у немногих провайдеров и замедляет видео — включайте, только если без него видео не идёт.</span></div>
-          <Segmented label="Окно TCP" value={settings.youtubeWs} onChange={v => save({ youtubeWs: v })}
-            options={[{ value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
+          <div className="setting-text"><span className="setting-label">{t('Окно TCP для видео YouTube', 'TCP window for YouTube video')}</span><span className="setting-hint">{t('Сервер googlevideo.com отвечает маленькими порциями, поверх подобранного альта для видео. Помогает у немногих провайдеров и замедляет видео — включайте, только если без него видео не идёт.', 'Makes googlevideo.com reply in small portions, on top of the chosen video alt. It helps with a few providers and slows video down, so turn it on only if video won’t play without it.')}</span></div>
+          <Segmented label={t('Окно TCP', 'TCP window')} value={settings.youtubeWs} onChange={v => save({ youtubeWs: v })}
+            options={[{ value: 'off', label: t('Выкл', 'Off') }, { value: 'on', label: t('Вкл', 'On') }]} />
         </div>
         <div className="setting">
-          <div className="setting-text"><span className="setting-label">Оживлять зависшее видео</span><span className="setting-hint">Если YouTube или его видеосервер перестал отвечать, соединение сбрасывается и браузер сразу открывает новое. Серверу, который не ответил вовсе, достаётся другой альт.</span></div>
-          <Segmented label="Оживлять зависшее видео" value={settings.reviveVideo ? 'on' : 'off'} onChange={v => save({ reviveVideo: v === 'on' })}
-            options={[{ value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
+          <div className="setting-text"><span className="setting-label">{t('Оживлять зависшее видео', 'Revive frozen video')}</span><span className="setting-hint">{t('Если YouTube или его видеосервер перестал отвечать, соединение сбрасывается и браузер сразу открывает новое. Серверу, который не ответил вовсе, достаётся другой альт.', 'When YouTube or its video server stops replying, the connection is reset and the browser opens a new one right away. A server that never replied gets a different alt.')}</span></div>
+          <Segmented label={t('Оживлять зависшее видео', 'Revive frozen video')} value={settings.reviveVideo ? 'on' : 'off'} onChange={v => save({ reviveVideo: v === 'on' })}
+            options={[{ value: 'off', label: t('Выкл', 'Off') }, { value: 'on', label: t('Вкл', 'On') }]} />
         </div>
         <div className="setting">
-          <div className="setting-text"><span className="setting-label">Адреса без домена</span><span className="setting-hint">Обрабатывать соединения по IP: по встроенному списку подсетей или все подряд.</span></div>
-          <Segmented label="Адреса" value={settings.ipSet} onChange={v => save({ ipSet: v })}
-            options={[{ value: 'none', label: 'Только домены' }, { value: 'loaded', label: 'Список подсетей' }, { value: 'any', label: 'Все адреса' }]} />
+          <div className="setting-text"><span className="setting-label">{t('Адреса без домена', 'Addresses without a domain')}</span><span className="setting-hint">{t('Обрабатывать соединения по IP: по встроенному списку подсетей или все подряд.', 'Handle connections by IP: those in the built-in subnet list, or all of them.')}</span></div>
+          <Segmented label={t('Адреса', 'Addresses')} value={settings.ipSet} onChange={v => save({ ipSet: v })}
+            options={[{ value: 'none', label: t('Только домены', 'Domains only') }, { value: 'loaded', label: t('Список подсетей', 'Subnet list') }, { value: 'any', label: t('Все адреса', 'All addresses') }]} />
         </div>
         <div className="setting">
-          <div className="setting-text"><span className="setting-label">Фильтр игр</span><span className="setting-hint">Какой трафик игр обрабатывать и на каких портах.</span></div>
-          <Segmented label="Фильтр игр" value={settings.gameFilter} onChange={v => save({ gameFilter: v })}
-            options={[{ value: 'off', label: 'Выкл' }, { value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }, { value: 'all', label: 'TCP и UDP' }]} />
+          <div className="setting-text"><span className="setting-label">{t('Фильтр игр', 'Game filter')}</span><span className="setting-hint">{t('Какой трафик игр обрабатывать и на каких портах.', 'Which game traffic to handle, and on which ports.')}</span></div>
+          <Segmented label={t('Фильтр игр', 'Game filter')} value={settings.gameFilter} onChange={v => save({ gameFilter: v })}
+            options={[{ value: 'off', label: t('Выкл', 'Off') }, { value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }, { value: 'all', label: t('TCP и UDP', 'TCP and UDP') }]} />
         </div>
         <div className="ports">
-          <label>Порты TCP<input className="input is-mono" value={ports.tcp} onChange={e => setPorts(p => ({ ...p, tcp: e.target.value }))}
+          <label>{t('Порты TCP', 'TCP ports')}<input className="input is-mono" value={ports.tcp} onChange={e => setPorts(p => ({ ...p, tcp: e.target.value }))}
             onBlur={() => ports.tcp !== settings.gameTcpPorts && save({ gameTcpPorts: ports.tcp })} spellCheck={false} /></label>
-          <label>Порты UDP<input className="input is-mono" value={ports.udp} onChange={e => setPorts(p => ({ ...p, udp: e.target.value }))}
+          <label>{t('Порты UDP', 'UDP ports')}<input className="input is-mono" value={ports.udp} onChange={e => setPorts(p => ({ ...p, udp: e.target.value }))}
             onBlur={() => ports.udp !== settings.gameUdpPorts && save({ gameUdpPorts: ports.udp })} spellCheck={false} /></label>
         </div>
       </section>
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Самопроверка</h2>
-          <ActionButton className="button is-small" disabled={snapshot.activity !== null || !snapshot.isAdministrator} busyLabel="Проверяю"
-            onClick={async () => setSelfTest((await run(() => api.selfTest())) ?? null)}>Запустить</ActionButton>
+          <h2>{t('Самопроверка', 'Self-test')}</h2>
+          <ActionButton className="button is-small" disabled={snapshot.activity !== null || !snapshot.isAdministrator} busyLabel={t('Проверяю', 'Checking')}
+            onClick={async () => setSelfTest((await run(() => api.selfTest())) ?? null)}>{t('Запустить', 'Run')}</ActionButton>
         </div>
-        <p className="panel-hint">Запускает движок с каждым набором приёмов и убеждается, что он их принимает. Сайты при этом не проверяются — это можно делать в любой стране.</p>
+        <p className="panel-hint">{t('Запускает движок с каждым набором приёмов и убеждается, что он их принимает. Сайты при этом не проверяются — это можно делать в любой стране.', 'Starts the engine with every set of methods to make sure it accepts them. No sites are checked, so this works in any country.')}</p>
         {selfTest && (
           <ul className="selftest">
             {selfTest.map((r, i) => (
@@ -173,8 +174,8 @@ function Engine() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Командная строка</h2>
-          <button type="button" className="button is-small" onClick={() => { void navigator.clipboard.writeText(commandLine); notify('success', 'Скопировано.'); }}><Icon name="copy" /> Копировать</button>
+          <h2>{t('Командная строка', 'Command line')}</h2>
+          <button type="button" className="button is-small" onClick={() => { void navigator.clipboard.writeText(commandLine); notify('success', t('Скопировано.', 'Copied.')); }}><Icon name="copy" /> {t('Копировать', 'Copy')}</button>
         </div>
         <pre className="code">{commandLine}</pre>
       </section>
@@ -210,15 +211,15 @@ function Lists() {
               <textarea className="textarea is-mono" value={draft} onChange={e => setDraft(e.target.value)} spellCheck={false}
                 aria-label={current.title} placeholder={current.id === 'my-ip-exclude' ? '192.168.0.0/16' : 'example.com'} />
               <div className="button-row">
-                <ActionButton className="button is-primary" disabled={draft === (current.content ?? '')} busyLabel="Сохраняю" onClick={async () => {
-                  const saved = await run(() => api.saveList(current.id, draft), 'Список сохранён.');
+                <ActionButton className="button is-primary" disabled={draft === (current.content ?? '')} busyLabel={t('Сохраняю', 'Saving')} onClick={async () => {
+                  const saved = await run(() => api.saveList(current.id, draft), t('Список сохранён.', 'List saved.'));
                   if (saved) setLists(ls => ls.map(l => (l.id === saved.id ? saved : l)));
-                }}>Сохранить</ActionButton>
-                <span className="panel-meta">По одному адресу в строке. Строки с # — комментарии.</span>
+                }}>{t('Сохранить', 'Save')}</ActionButton>
+                <span className="panel-meta">{t('По одному адресу в строке. Строки с # — комментарии.', 'One address per line. Lines starting with # are comments.')}</span>
               </div>
             </>
           ) : (
-            <p className="empty">Встроенный список: {current.entries} записей. Он обновляется вместе с программой. Чтобы добавить своё, используйте «Мои сайты» или «Не трогать».</p>
+            <p className="empty">{t(`Встроенный список: ${current.entries} записей. Он обновляется вместе с программой. Чтобы добавить своё, используйте «Мои сайты» или «Не трогать».`, `Built-in list: ${count(current.entries, 'entry', 'entries')}. It is updated together with the program. To add your own, use “My sites” or “Leave alone”.`)}</p>
           )}
         </div>
       )}
@@ -226,8 +227,8 @@ function Lists() {
   );
 }
 
-const LEVELS: { value: LogLevel | 'all'; label: string }[] = [
-  { value: 'all', label: 'Всё' }, { value: 'error', label: 'Ошибки' }, { value: 'warning', label: 'Предупреждения' }, { value: 'engine', label: 'Движок' },
+const levels = (): { value: LogLevel | 'all'; label: string }[] => [
+  { value: 'all', label: t('Всё', 'All') }, { value: 'error', label: t('Ошибки', 'Errors') }, { value: 'warning', label: t('Предупреждения', 'Warnings') }, { value: 'engine', label: t('Движок', 'Engine') },
 ];
 
 function Log() {
@@ -242,13 +243,13 @@ function Log() {
   return (
     <section className="panel">
       <div className="panel-head">
-        <Segmented<LogLevel | 'all'> label="Фильтр журнала" value={level} onChange={setLevel} options={LEVELS} />
-        <button type="button" className="button is-small" onClick={() => void api.openDataFolder()}><Icon name="folder" /> Файлы журнала</button>
+        <Segmented<LogLevel | 'all'> label={t('Фильтр журнала', 'Log filter')} value={level} onChange={setLevel} options={levels()} />
+        <button type="button" className="button is-small" onClick={() => void api.openDataFolder()}><Icon name="folder" /> {t('Файлы журнала', 'Log files')}</button>
       </div>
       <div className="log" ref={box} role="log">
-        {lines.length === 0 ? <p className="empty">Пусто.</p> : lines.map((l, i) => (
+        {lines.length === 0 ? <p className="empty">{t('Пусто.', 'Empty.')}</p> : lines.map((l, i) => (
           <div key={i} className={`log-line is-${l.level}`}>
-            <time>{new Date(l.time).toLocaleTimeString('ru-RU')}</time><span>{l.text}</span>
+            <time>{new Date(l.time).toLocaleTimeString(lang() === 'en' ? 'en-GB' : 'ru-RU')}</time><span>{l.text}</span>
           </div>
         ))}
       </div>

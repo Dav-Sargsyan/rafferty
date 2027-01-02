@@ -322,6 +322,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .service-name { grid-area: name; font-weight: 600; font-size: var(--step-1); line-height: 1.25; align-self: center; }
 .service-state { grid-area: state; display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text); }
 .service-detail { grid-area: detail; color: var(--faint); font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 18px; }
+:lang(en) .service-detail { white-space: normal; overflow: visible; line-height: 1.4; }
 .service-alt { grid-area: alt; margin-top: 8px; }
 .alt-switch {
   display: inline-grid;
@@ -485,6 +486,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .nowrap { white-space: nowrap; }
 
 .setting { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.panel > .setting:only-child { border-top: 0; padding: 0; margin: 0; }
 .panel > h2 + .setting { border-top: 0; }
 .setting-text { display: grid; gap: 2px; }
 .setting-hint { color: var(--muted); font-size: var(--step--1); max-width: 46ch; }

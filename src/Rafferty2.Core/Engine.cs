@@ -47,13 +47,13 @@ public sealed class Engine : IAsyncDisposable
             Publish(new(EngineState.Starting, recipe, null, null, null, null));
 
             if (!WindowsSystem.IsAdministrator())
-                throw new UnauthorizedAccessException("Нужны права администратора: перезапустите Rafferty от имени администратора.");
+                throw new UnauthorizedAccessException(L.T("Нужны права администратора: перезапустите Rafferty от имени администратора.", "Administrator rights needed: restart Rafferty as administrator."));
             if (WindowsSystem.QueryService("BFE") != ServiceStatus.Running)
-                throw new InvalidOperationException("Служба «Base Filtering Engine» (BFE) остановлена. Без неё перехват трафика невозможен.");
+                throw new InvalidOperationException(L.T("Служба «Base Filtering Engine» (BFE) остановлена. Без неё перехват трафика невозможен.", "The Base Filtering Engine (BFE) service is stopped. Traffic can’t be handled without it."));
             var foreign = FindForeignEngines(_paths.Engine);
             if (foreign.Count > 0)
                 throw new InvalidOperationException(ForeignMessage(foreign));
-            if (!File.Exists(_paths.Engine)) throw new FileNotFoundException("Файл движка не найден. Перезапустите программу.", _paths.Engine);
+            if (!File.Exists(_paths.Engine)) throw new FileNotFoundException(L.T("Файл движка не найден. Перезапустите программу.", "The engine file is missing. Restart the program."), _paths.Engine);
 
             var info = new ProcessStartInfo(_paths.Engine)
             {
@@ -67,7 +67,7 @@ public sealed class Engine : IAsyncDisposable
             info.Environment["EXEDIR"] = _paths.Bin.Replace('\\', '/');
             foreach (var argument in arguments) info.ArgumentList.Add(argument);
             var commandLine = CommandBuilder.Format(_paths.Engine, arguments);
-            _log.Info($"Запуск движка: {arguments.Count} аргументов, {arguments.Count(a => a == "--new") - 1} профилей.");
+            _log.Info(L.T($"Запуск движка: {arguments.Count} аргументов, {arguments.Count(a => a == "--new") - 1} профилей.", $"Starting the engine: {arguments.Count} arguments, {arguments.Count(a => a == "--new") - 1} profiles."));
 
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
@@ -76,8 +76,8 @@ public sealed class Engine : IAsyncDisposable
             process.Exited += (_, _) => { ready.TrySetResult(); OnExited(process); };
             _stopping = false;
             _lastEngineError = null;
-            if (!process.Start()) throw new InvalidOperationException("Движок не запустился.");
-            try { _job.Add(process); } catch (Exception ex) { _log.Warning($"Не удалось привязать движок к приложению: {ex.Message}"); }
+            if (!process.Start()) throw new InvalidOperationException(L.T("Движок не запустился.", "The engine did not start."));
+            try { _job.Add(process); } catch (Exception ex) { _log.Warning(L.T($"Не удалось привязать движок к приложению: {ex.Message}", $"Couldn’t tie the engine to the program: {ex.Message}")); }
             // Packets wait for the engine. A game that takes the whole processor must not make them wait longer.
             WindowsSystem.KeepResponsive(process);
             process.BeginOutputReadLine();
@@ -86,11 +86,11 @@ public sealed class Engine : IAsyncDisposable
 
             await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(4), token)).ConfigureAwait(false);
             if (process.HasExited)
-                throw new InvalidOperationException($"Движок завершился при запуске (код {process.ExitCode}). {_lastEngineError ?? "Подробности в журнале."}");
+                throw new InvalidOperationException(L.T($"Движок завершился при запуске (код {process.ExitCode}). {_lastEngineError ?? "Подробности в журнале."}", $"The engine quit while starting (code {process.ExitCode}). {_lastEngineError ?? "See the log for details."}"));
             if (!await WaitForDriverAsync(token).ConfigureAwait(false))
-                throw new InvalidOperationException("Драйвер WinDivert не запустился. Проверьте, не блокирует ли его антивирус.");
+                throw new InvalidOperationException(L.T("Драйвер WinDivert не запустился. Проверьте, не блокирует ли его антивирус.", "The WinDivert driver did not start. Check whether your antivirus is blocking it."));
 
-            _log.Success($"Обход работает, PID {process.Id}.");
+            _log.Success(L.T($"Обход работает, PID {process.Id}.", $"The bypass is running, PID {process.Id}."));
             return Publish(new(EngineState.Running, recipe, process.Id, DateTimeOffset.Now, null, commandLine));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -119,7 +119,7 @@ public sealed class Engine : IAsyncDisposable
         {
             if (_process is not null) Publish(_status with { State = EngineState.Stopping });
             var wasRunning = await StopCoreAsync().ConfigureAwait(false);
-            if (wasRunning) _log.Info("Обход выключен.");
+            if (wasRunning) _log.Info(L.T("Обход выключен.", "The bypass is off."));
             return Publish(new(EngineState.Off, null, null, null, null, null));
         }
         finally
@@ -139,7 +139,7 @@ public sealed class Engine : IAsyncDisposable
     }
 
     public static string ForeignMessage(IEnumerable<string> engines) =>
-        $"Работает другая программа обхода: {string.Join(", ", engines)}. Вдвоём они мешают друг другу. Закройте её: «Диагностика» → «Закрыть их».";
+        L.T($"Работает другая программа обхода: {string.Join(", ", engines)}. Вдвоём они мешают друг другу. Закройте её: «Диагностика» → «Закрыть их».", $"Another bypass program is running: {string.Join(", ", engines)}. The two get in each other’s way. To close it, go to Diagnostics and press “Close them”.");
 
     public static IReadOnlyList<string> FindForeignEngines(string? ownExecutable = null)
     {
@@ -177,7 +177,7 @@ public sealed class Engine : IAsyncDisposable
         }
         catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception)
         {
-            _log.Warning($"Остановка движка: {ex.Message}");
+            _log.Warning(L.T($"Остановка движка: {ex.Message}", $"Stopping the engine: {ex.Message}"));
         }
         finally
         {
@@ -202,9 +202,9 @@ public sealed class Engine : IAsyncDisposable
     internal static string? Explain(string line) => line.Trim().Split(' ') switch
     {
         ["@rafferty", "revive", var state, var host, var turn] when !host.EndsWith("googlevideo.com", StringComparison.Ordinal) =>
-            $"YouTube {(state == "stalled" ? "завис, соединение открыто заново" : "не ответил, пробуем иначе")}: {host}, способ {turn}.",
-        ["@rafferty", "revive", "stalled", var host, var turn] => $"Видео зависло посреди просмотра, соединение открыто заново: {host}, способ {turn}.",
-        ["@rafferty", "revive", "silent", var host, var turn] => $"Видеосервер не ответил, пробуем иначе: {host}, способ {turn}.",
+            L.T($"YouTube {(state == "stalled" ? "завис, соединение открыто заново" : "не ответил, пробуем иначе")}: {host}, способ {turn}.", $"YouTube {(state == "stalled" ? "froze, so the connection was reopened" : "did not reply, trying another way")}: {host}, method {turn}."),
+        ["@rafferty", "revive", "stalled", var host, var turn] => L.T($"Видео зависло посреди просмотра, соединение открыто заново: {host}, способ {turn}.", $"Video froze while playing, so the connection was reopened: {host}, method {turn}."),
+        ["@rafferty", "revive", "silent", var host, var turn] => L.T($"Видеосервер не ответил, пробуем иначе: {host}, способ {turn}.", $"The video server did not reply, trying another way: {host}, method {turn}."),
         _ => null,
     };
 
@@ -234,7 +234,7 @@ public sealed class Engine : IAsyncDisposable
         if (_stopping || !ReferenceEquals(process, _process)) return;
         int? code = null;
         try { code = process.ExitCode; } catch (InvalidOperationException) { }
-        var message = $"Движок неожиданно завершился (код {code?.ToString() ?? "?"}).";
+        var message = L.T($"Движок неожиданно завершился (код {code?.ToString() ?? "?"}).", $"The engine quit unexpectedly (code {code?.ToString() ?? "?"}).");
         _log.Error(message);
         var status = Publish(_status with { State = EngineState.Failed, ProcessId = null, Error = message });
         Crashed?.Invoke(status);

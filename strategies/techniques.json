@@ -5,6 +5,7 @@
       "id": "overlap",
       "name": "Альт 1",
       "about": "Первый кусок рукопожатия перекрывается безобидными данными, DPI склеивает неверный текст.",
+      "aboutEn": "The first piece of the handshake is overlapped with harmless data, so DPI puts together the wrong text.",
       "tls": ["multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"],
       "http": "same"
     },
@@ -12,6 +13,7 @@
       "id": "decoy-split",
       "name": "Альт 2",
       "about": "Перед настоящим рукопожатием уходит подделка со старой отметкой времени, само рукопожатие режется после первого байта.",
+      "aboutEn": "A decoy with an old timestamp goes out before the real handshake, and the handshake itself is cut after the first byte.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=6",
         "fakedsplit:pos=1:tcp_ts=-600000:nofake4:repeats=5"
@@ -21,6 +23,7 @@
       "id": "host-mask",
       "name": "Альт 3",
       "about": "Имя сайта прячется между двумя поддельными именами.",
+      "aboutEn": "The site name is hidden between two fake names.",
       "groups": ["youtube", "video"],
       "tls": ["hostfakesplit:host=www.google.com:tcp_ts=-600000:repeats=4"],
       "http": "same"
@@ -29,6 +32,7 @@
       "id": "host-mask-ru",
       "name": "Альт 4",
       "about": "То же, но подделки выглядят как российский сайт, который DPI пропускает.",
+      "aboutEn": "The same, but the decoys look like a Russian site that DPI lets through.",
       "tls": ["hostfakesplit:host=ya.ru:tcp_ts=-600000:repeats=4"],
       "http": "same"
     },
@@ -36,6 +40,7 @@
       "id": "deep-disorder",
       "name": "Альт 5",
       "about": "Пустые и поддельные пакеты с чужими номерами, затем рукопожатие уходит кусками в обратном порядке.",
+      "aboutEn": "Empty and fake packets with wrong numbers, then the handshake goes out in pieces, last to first.",
       "globals": ["--blob=zero4:0x00000000"],
       "tls": [
         "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
@@ -48,6 +53,7 @@
       "id": "overlap-multi",
       "name": "Альт 6",
       "about": "Рукопожатие режется в четырёх местах вокруг имени сайта, первый кусок с нахлёстом.",
+      "aboutEn": "The handshake is cut in four places around the site name, with the first piece overlapped.",
       "tls": ["multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3"],
       "http": "same"
     },
@@ -55,12 +61,14 @@
       "id": "decoy-badseq",
       "name": "Альт 7",
       "about": "Подделка с неверным номером пакета: сервер её отбросит, DPI — нет.",
+      "aboutEn": "A decoy with a wrong packet number: the server throws it away, DPI does not.",
       "tls": ["fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"]
     },
     {
       "id": "badsum-split",
       "name": "Альт 8",
       "about": "Подделка с испорченной контрольной суммой: до сайта она не доходит, а DPI её читает. Рукопожатие режется надвое.",
+      "aboutEn": "A decoy with a broken checksum: it never reaches the site, but DPI reads it. The handshake is cut in two.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:badsum:repeats=6",
         "multisplit:pos=1,midsld"
@@ -71,12 +79,14 @@
       "id": "decoy-google",
       "name": "Альт 9",
       "about": "Перед рукопожатием уходит настоящее рукопожатие google.com со старой отметкой времени.",
+      "aboutEn": "A real google.com handshake with an old timestamp goes out before yours.",
       "tls": ["fake:blob=tls_google:tcp_ts=-600000:repeats=6"]
     },
     {
       "id": "overlap-short",
       "name": "Альт 10",
       "about": "Разрез после второго байта с нахлёстом.",
+      "aboutEn": "A cut after the second byte, with an overlap.",
       "tls": ["multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google"],
       "http": "same"
     },
@@ -84,6 +94,7 @@
       "id": "decoy-overlap",
       "name": "Альт 11",
       "about": "Серия подделок Google, затем рукопожатие с нахлёстом.",
+      "aboutEn": "A series of Google decoys, then the handshake with an overlap.",
       "tls": [
         "fake:blob=tls_google:tcp_ts=-600000:repeats=8",
         "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
@@ -94,6 +105,7 @@
       "id": "md5-disorder",
       "name": "Альт 12",
       "about": "Подделки помечены подписью MD5, которую серверы отбрасывают. Рукопожатие уходит в обратном порядке.",
+      "aboutEn": "The decoys carry an MD5 signature, which servers reject. The handshake goes out in reverse order.",
       "tls": [
         "fake:blob=tls_google:tcp_md5:repeats=6",
         "multidisorder:pos=1,midsld"
@@ -104,6 +116,7 @@
       "id": "decoy-split-badseq",
       "name": "Альт 13",
       "about": "Подделки с неверным номером пакета и разрез рукопожатия после первого байта.",
+      "aboutEn": "Decoys with a wrong packet number, and the handshake cut after the first byte.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8",
         "fakedsplit:pos=1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8"
@@ -114,6 +127,7 @@
       "id": "far-decoy-overlap",
       "name": "Альт 14",
       "about": "Подделка с номером далеко вне окна и рукопожатие с нахлёстом.",
+      "aboutEn": "A decoy numbered far outside the window, and the handshake with an overlap.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:repeats=8",
         "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
@@ -124,6 +138,7 @@
       "id": "zero-overlap",
       "name": "Альт 15",
       "about": "Пустые пакеты, подделка и разрез в трёх местах с нахлёстом.",
+      "aboutEn": "Empty packets, a decoy, and cuts in three places with an overlap.",
       "globals": ["--blob=zero4:0x00000000"],
       "tls": [
         "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=7",
@@ -136,6 +151,7 @@
       "id": "ttl-disorder",
       "name": "Альт 16",
       "about": "Подделки гаснут через четыре узла сети: DPI их видит, сайт — нет. Рукопожатие уходит в обратном порядке.",
+      "aboutEn": "The decoys expire after four network hops: DPI sees them, the site does not. The handshake goes out in reverse order.",
       "tls": [
         "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:ip_ttl=4:repeats=6",
         "multidisorder:pos=1,sld+1"
@@ -146,6 +162,7 @@
       "id": "syn-disorder",
       "name": "Альт 17",
       "about": "Подделка прямо в пакете открытия соединения, затем путаница из подделок и рукопожатие в обратном порядке.",
+      "aboutEn": "A decoy right inside the packet that opens the connection, then a mix of decoys and the handshake in reverse order.",
       "groups": ["sites"],
       "pre": ["syndata"],
       "tls": [
@@ -159,6 +176,7 @@
       "id": "decoy-ru-overlap",
       "name": "Альт 18",
       "about": "Подделки под российский сервис и рукопожатие с нахлёстом из той же подделки.",
+      "aboutEn": "Decoys that imitate a Russian service, and a handshake overlapped with the same decoy.",
       "tls": [
         "fake:blob=stun2:tcp_ts=-600000:repeats=8",
         "fake:blob=tls_sferum:tcp_ts=-600000:repeats=8",
@@ -170,6 +188,7 @@
       "id": "md5-host-mask",
       "name": "Альт 19",
       "about": "Имя сайта между поддельными, подделки помечены подписью MD5.",
+      "aboutEn": "The site name between fake ones; the decoys carry an MD5 signature.",
       "groups": ["sites"],
       "tls": ["hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"],
       "http": "same"
@@ -178,6 +197,7 @@
       "id": "decoy-ru-disorder",
       "name": "Альт 20",
       "about": "Подделки под российский сайт с чужими номерами, рукопожатие в обратном порядке.",
+      "aboutEn": "Decoys that imitate a Russian site with wrong numbers, and the handshake in reverse order.",
       "tls": [
         "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3",
         "fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6",
@@ -189,6 +209,7 @@
       "id": "twin",
       "name": "Альт 21",
       "about": "Двойник: рядом с каждым куском настоящего рукопожатия идёт такой же кусок с именем google.com. Что бы ни склеил DPI, получится разрешённый сайт.",
+      "aboutEn": "A twin: next to every piece of the real handshake goes the same piece with the name google.com. Whatever DPI puts together, it gets an allowed site.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=www.google.com:tcp_ts=-600000:repeats=4:after"],
       "http": "same"
@@ -197,6 +218,7 @@
       "id": "twin-reverse",
       "name": "Альт 22",
       "about": "Двойник, а куски уходят с конца. Подделки помечены старым номером пакета.",
+      "aboutEn": "A twin, with the pieces sent last to first. The decoys carry an old packet number.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=www.google.com:reverse:after:tcp_seq=-10000:tcp_ack=-66000:repeats=6"],
       "http": "same"
@@ -205,6 +227,7 @@
       "id": "twin-lead",
       "name": "Альт 23",
       "about": "Сначала целиком уходит рукопожатие-двойник, затем настоящее, нарезанное вокруг имени сайта.",
+      "aboutEn": "The whole twin handshake goes first, then the real one, cut around the site name.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=www.google.com:lead:after:pos=1,host,midsld,endhost:tcp_ts=-600000:repeats=3"],
       "http": "same"
@@ -213,6 +236,7 @@
       "id": "twin-noack",
       "name": "Альт 24",
       "about": "Двойник без отметки о подтверждении: серверы такие пакеты отбрасывают, DPI читает.",
+      "aboutEn": "A twin without the acknowledgement flag: servers reject such packets, DPI reads them.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=www.google.com:lead:after:tcp_flags_unset=ACK:repeats=4"],
       "http": "same"
@@ -221,6 +245,7 @@
       "id": "twin-md5",
       "name": "Альт 25",
       "about": "Двойник с подписью MD5, куски уходят с конца.",
+      "aboutEn": "A twin with an MD5 signature, with the pieces sent last to first.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=www.google.com:lead:reverse:pos=host+1,midsld,endhost-2:tcp_md5:repeats=4"],
       "http": "same"
@@ -229,6 +254,7 @@
       "id": "twin-badsum",
       "name": "Альт 26",
       "about": "Двойник с испорченной контрольной суммой.",
+      "aboutEn": "A twin with a broken checksum.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=www.google.com:lead:after:badsum:repeats=6"],
       "http": "same"
@@ -237,6 +263,7 @@
       "id": "twin-ru",
       "name": "Альт 27",
       "about": "Двойник с именем российского сайта.",
+      "aboutEn": "A twin with the name of a Russian site.",
       "first": ["video", "twitch"],
       "tls": ["twin:host=ya.ru:lead:after:pos=1,host,midsld,endhost:tcp_ts=-600000:repeats=4"],
       "http": "same"
@@ -245,6 +272,7 @@
       "id": "scatter",
       "name": "Альт 28",
       "about": "Без подделок: рукопожатие режется на семь кусков, имя сайта — на четыре, и всё уходит с конца.",
+      "aboutEn": "No decoys: the handshake is cut into seven pieces, the site name into four, and everything goes out last to first.",
       "first": ["video", "twitch"],
       "tls": ["multidisorder:pos=2,host,host+4,sld+1,midsld+1,endhost"],
       "http": "same"
@@ -253,6 +281,7 @@
       "id": "twitch-twin",
       "name": "Альт 29",
       "about": "Для Twitch. Перед настоящим началом соединения идёт его двойник с именем www.amazon.com: стримы лежат на серверах Amazon, и такое имя там выглядит обычным.",
+      "aboutEn": "For Twitch. Before the real start of the connection goes its twin with the name www.amazon.com: streams live on Amazon servers, where such a name looks normal.",
       "groups": ["twitch"],
       "first": ["twitch"],
       "http": "same",
@@ -262,6 +291,7 @@
       "id": "twitch-twin-reverse",
       "name": "Альт 30",
       "about": "Для Twitch. Кусочки идут с конца к началу, рядом с каждым — двойник с именем www.amazon.com и старым номером пакета.",
+      "aboutEn": "For Twitch. The pieces go last to first, each next to a twin with the name www.amazon.com and an old packet number.",
       "groups": ["twitch"],
       "first": ["twitch"],
       "http": "same",
@@ -271,6 +301,7 @@
       "id": "twitch-twin-md5",
       "name": "Альт 31",
       "about": "Для Twitch. Двойник с именем www.amazon.com помечен подписью MD5: сервер такой пакет отбрасывает, а DPI принимает за настоящий.",
+      "aboutEn": "For Twitch. A twin with the name www.amazon.com carries an MD5 signature: the server rejects that packet, while DPI takes it for the real one.",
       "groups": ["twitch"],
       "first": ["twitch"],
       "http": "same",
@@ -280,6 +311,8 @@
       "id": "as-is",
       "name": "Без обхода",
       "about": "Rafferty не трогает Twitch. Лучший вариант, если провайдер его не режет.",
+      "nameEn": "No bypass",
+      "aboutEn": "Rafferty leaves Twitch alone. The best choice if your provider doesn’t block it.",
       "groups": ["twitch"],
       "http": "same",
       "tls": ["pass"]
@@ -290,30 +323,35 @@
       "id": "quic-decoy",
       "name": "Альт 1",
       "about": "Поддельное начало QUIC-соединения Google.",
+      "aboutEn": "A fake start of a Google QUIC connection.",
       "actions": ["fake:blob=quic_google:repeats=6"]
     },
     {
       "id": "quic-pair",
       "name": "Альт 2",
       "about": "Две разные подделки и повтор настоящего пакета.",
+      "aboutEn": "Two different decoys and a repeat of the real packet.",
       "actions": ["fake:blob=quic_google2:repeats=4", "fake:blob=quic_google3:repeats=1", "send:repeats=1:dir=out"]
     },
     {
       "id": "quic-padding",
       "name": "Альт 3",
       "about": "Подделки и случайное увеличение длины пакета.",
+      "aboutEn": "Decoys and a random increase in packet length.",
       "actions": ["fake:blob=quic_google2:repeats=2", "fake:blob=quic_google3:repeats=1", "udplen:increment=32:min=1200:max=1300"]
     },
     {
       "id": "quic-heavy",
       "name": "Альт 4",
       "about": "Много одинаковых подделок подряд.",
+      "aboutEn": "Many identical decoys in a row.",
       "actions": ["fake:blob=quic_google:repeats=11"]
     },
     {
       "id": "quic-off",
       "name": "Альт 5",
       "about": "QUIC сразу получает отказ, и браузер без ожидания открывает сайт обычным путём, который Rafferty проверяет и подбирает.",
+      "aboutEn": "QUIC is refused at once, so the browser opens the site the ordinary way without waiting. Rafferty can test and tune that way.",
       "actions": ["refuse"]
     }
   ],
@@ -322,12 +360,14 @@
       "id": "voice-standard",
       "name": "Альт 1",
       "about": "Подделка под голосовой пакет Discord.",
+      "aboutEn": "A decoy that looks like a Discord voice packet.",
       "actions": ["fake:blob=discord_fake:repeats=6"]
     },
     {
       "id": "voice-wide",
       "name": "Альт 2",
       "about": "Подделки перед первыми тремя пакетами звонка, даже если программа не узнала в них Discord. Для приложения Discord, когда в браузере голос работает, а в приложении нет.",
+      "aboutEn": "Decoys before the first three packets of a call, even if the program didn’t recognize them as Discord. For when voice works in the browser but not in the Discord app.",
       "l7": "discord,stun,unknown",
       "ports": "19294-19344,50000-65535",
       "range": "-n3",
@@ -337,6 +377,7 @@
       "id": "voice-all-ports",
       "name": "Альт 3",
       "about": "Как стандартный, но на всех портах, которые Discord выдаёт для звонков, а не только на основных.",
+      "aboutEn": "Like the standard one, but on every port Discord uses for calls, not just the main ones.",
       "ports": "19294-19344,50000-65535",
       "actions": ["fake:blob=discord_fake:repeats=6"]
     },
@@ -344,12 +385,14 @@
       "id": "voice-quic",
       "name": "Альт 4",
       "about": "Подделка Discord и подделка QUIC.",
+      "aboutEn": "A Discord decoy and a QUIC decoy.",
       "actions": ["fake:blob=discord_fake:repeats=6", "fake:blob=quic_google2:repeats=3"]
     },
     {
       "id": "voice-stun",
       "name": "Альт 5",
       "about": "Разные подделки для поиска адреса и для STUN.",
+      "aboutEn": "Different decoys for address discovery and for STUN.",
       "split": true,
       "actions": ["fake:blob=stun:repeats=3", "fake:blob=discord_fake:repeats=3"],
       "stunActions": ["fake:blob=discord_fake:repeats=3"]
@@ -358,12 +401,14 @@
       "id": "voice-quic-first",
       "name": "Альт 6",
       "about": "Сначала подделки QUIC, потом Discord.",
+      "aboutEn": "QUIC decoys first, then Discord.",
       "actions": ["fake:blob=quic_google2:repeats=5", "fake:blob=discord_fake:repeats=2"]
     },
     {
       "id": "voice-rutube",
       "name": "Альт 7",
       "about": "Подделка под российский видеосервис.",
+      "aboutEn": "A decoy that imitates a Russian video service.",
       "actions": ["fake:blob=quic_rutube:repeats=6"]
     }
   ],
@@ -372,6 +417,7 @@
       "id": "game-standard",
       "name": "Альт 1",
       "about": "Подделки в первых двух пакетах игры.",
+      "aboutEn": "Decoys in the first two packets of a game.",
       "range": "-n2",
       "actions": ["fake:blob=game_fake:repeats=12:payload=all"]
     },
@@ -379,6 +425,7 @@
       "id": "game-long",
       "name": "Альт 2",
       "about": "Подделки в первых четырёх пакетах.",
+      "aboutEn": "Decoys in the first four packets.",
       "range": "-n4",
       "actions": ["fake:blob=game_fake:repeats=10:payload=all"]
     },
@@ -386,6 +433,7 @@
       "id": "game-heavy",
       "name": "Альт 3",
       "about": "Больше подделок в первых трёх пакетах.",
+      "aboutEn": "More decoys in the first three packets.",
       "range": "-n3",
       "actions": ["fake:blob=game_fake:repeats=14:payload=all"]
     },
@@ -393,6 +441,7 @@
       "id": "game-steam",
       "name": "Альт 4",
       "about": "Подделка под QUIC Steam.",
+      "aboutEn": "A decoy that imitates Steam’s QUIC.",
       "range": "-n3",
       "actions": ["fake:blob=quic_steam:repeats=8:payload=all"]
     }

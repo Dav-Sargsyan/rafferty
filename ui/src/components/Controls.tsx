@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { t } from '../lang';
 import { Icon } from './Icon';
 
 export function Toggle({ checked, onChange, label, hint, disabled }: {
@@ -32,7 +33,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {
-  return <span className="spinner" style={{ width: size, height: size }} role="status" aria-label="Подождите" />;
+  return <span className="spinner" style={{ width: size, height: size }} role="status" aria-label={t('Подождите', 'Please wait')} />;
 }
 
 /** A button that shows a spinner while its async action runs. */

@@ -63,7 +63,7 @@ public static class BrowserHello
     /// <summary>Sends the hello and waits for the server's own hello.</summary>
     internal static async Task<ProtocolCheck> CheckAsync(string host, TimeSpan timeout, CancellationToken token)
     {
-        const string protocol = "Как Chrome";
+        var protocol = L.T("Как Chrome", "Like Chrome");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         cts.CancelAfter(timeout);
         var connected = false;
@@ -78,16 +78,16 @@ public static class BrowserHello
             for (var got = 0; got < reply.Length;)
             {
                 var read = await socket.ReceiveAsync(reply.AsMemory(got), cts.Token).ConfigureAwait(false);
-                if (read == 0) return new(protocol, CheckOutcome.Reset, null, "Соединение сброшено");
+                if (read == 0) return new(protocol, CheckOutcome.Reset, null, L.T("Соединение сброшено", "The connection was reset"));
                 got += read;
             }
             return reply[0] == 0x16 && reply[5] == 2
                 ? new(protocol, CheckOutcome.Ok, timer.Elapsed.TotalMilliseconds, null)
-                : new(protocol, CheckOutcome.Error, null, "Сервер получил испорченное начало соединения");
+                : new(protocol, CheckOutcome.Error, null, L.T("Сервер получил испорченное начало соединения", "The server received a damaged start of the connection"));
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return new(protocol, connected ? CheckOutcome.Timeout : CheckOutcome.Unreachable, null, connected ? "Нет ответа: соединение зависло" : "Сервер не отвечает по адресу");
+            return new(protocol, connected ? CheckOutcome.Timeout : CheckOutcome.Unreachable, null, connected ? L.T("Нет ответа: соединение зависло", "No reply: the connection froze") : L.T("Сервер не отвечает по адресу", "The server’s address doesn’t respond"));
         }
         catch (SocketException ex)
         {

@@ -98,7 +98,7 @@ public static partial class WindowsSystem
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        using var process = Process.Start(info) ?? throw new InvalidOperationException($"Не удалось запустить {file}.");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException(L.T($"Не удалось запустить {file}.", $"Couldn’t start {file}."));
         var output = process.StandardOutput.ReadToEndAsync(token);
         var error = process.StandardError.ReadToEndAsync(token);
         await process.WaitForExitAsync(token).ConfigureAwait(false);

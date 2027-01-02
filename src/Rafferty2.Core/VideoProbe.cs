@@ -68,9 +68,10 @@ public static partial class VideoProbe
     }
 
     /// <summary>Asks one server several times over one connection, with a player's pauses in between.</summary>
-    internal static async Task<ProtocolCheck?> WatchAsync(string host, Func<int, HttpRequestMessage> request, ProbeOptions options, CancellationToken token, string trouble = "Видео остановится")
+    internal static async Task<ProtocolCheck?> WatchAsync(string host, Func<int, HttpRequestMessage> request, ProbeOptions options, CancellationToken token, string? trouble = null)
     {
-        const string protocol = "Просмотр";
+        var protocol = L.T("Просмотр", "Playback");
+        trouble ??= L.T("Видео остановится", "The video will stop");
         using var player = Probe.CreatePlayer(options);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         double? latency = null;
@@ -83,21 +84,21 @@ public static partial class VideoProbe
             try { check = await Probe.DownloadAsync(player, protocol, request(i), int.MaxValue, options, token, keep: true).ConfigureAwait(false); }
             finally { Probe.SpeedGate.Release(); }
             if (check.Outcome is not (CheckOutcome.Ok or CheckOutcome.Slow))
-                return check with { Detail = i == 0 ? check.Detail : $"{trouble}: сервер перестал отвечать через {timer.Elapsed.TotalSeconds:0} с", Outcome = i == 0 ? check.Outcome : CheckOutcome.Stalled };
+                return check with { Detail = i == 0 ? check.Detail : L.T($"{trouble}: сервер перестал отвечать через {timer.Elapsed.TotalSeconds:0} с", $"{trouble}: the server stopped replying after {timer.Elapsed.TotalSeconds:0} s"), Outcome = i == 0 ? check.Outcome : CheckOutcome.Stalled };
             if (check.Outcome == CheckOutcome.Slow) return check;
             latency ??= check.LatencyMs;
         }
-        return new(protocol, CheckOutcome.Ok, latency, $"{timer.Elapsed.TotalSeconds:0} с без остановок");
+        return new(protocol, CheckOutcome.Ok, latency, L.T($"{timer.Elapsed.TotalSeconds:0} с без остановок", $"{timer.Elapsed.TotalSeconds:0} s without stopping"));
     }
 
     private static async Task<ProtocolCheck> DownloadAsync(HttpClient client, ProbeOptions options, CancellationToken token)
     {
-        const string protocol = "Загрузка";
+        var protocol = L.T("Загрузка", "Download");
         if (_file is not { } file || file.At < DateTimeOffset.Now.AddHours(-6))
         {
             var (text, problem) = await GetTextAsync(client, "/iframe_api", options, token).ConfigureAwait(false);
             if (text is null) return problem! with { Protocol = protocol };
-            if (PlayerPath(text) is not { } path) return new(protocol, CheckOutcome.Unsupported, null, "Скорость не измерена: YouTube изменил страницу");
+            if (PlayerPath(text) is not { } path) return new(protocol, CheckOutcome.Unsupported, null, L.T("Скорость не измерена: YouTube изменил страницу", "Speed not measured: YouTube changed its page"));
             _file = file = (DateTimeOffset.Now, path);
         }
         await Probe.SpeedGate.WaitAsync(token).ConfigureAwait(false);
@@ -108,7 +109,7 @@ public static partial class VideoProbe
         if (check.Detail?.StartsWith("HTTP 200", StringComparison.Ordinal) != true)
         {
             _file = null;
-            return check with { Outcome = CheckOutcome.Unsupported, Detail = "Скорость не измерена: файл не найден" };
+            return check with { Outcome = CheckOutcome.Unsupported, Detail = L.T("Скорость не измерена: файл не найден", "Speed not measured: file not found") };
         }
         return check;
     }

@@ -12,7 +12,7 @@ internal static class TelegramProbe
     public static async Task<IReadOnlyList<HostCheck>> RunAsync(ProbeOptions options, IProgress<HostCheck>? progress, CancellationToken token, TelegramRoutes? routes = null) =>
         await Task.WhenAll(Enumerable.Range(1, 5).Select(async dc =>
         {
-            var check = new HostCheck(TargetId, $"Дата-центр {dc}", [await CheckAsync(routes ?? TelegramRoutes.Shared, (short)dc, options.Handshake, token).ConfigureAwait(false)]);
+            var check = new HostCheck(TargetId, L.T($"Дата-центр {dc}", $"Data center {dc}"), [await CheckAsync(routes ?? TelegramRoutes.Shared, (short)dc, options.Handshake, token).ConfigureAwait(false)]);
             progress?.Report(check);
             return check;
         })).ConfigureAwait(false);
@@ -29,18 +29,18 @@ internal static class TelegramProbe
             link = await routes.ConnectAsync(TelegramFraming.Abridged, dc, timeout, cts.Token).ConfigureAwait(false);
             timer.Restart();
             if (await link.GreetAsync(cts.Token).ConfigureAwait(false))
-                return new(protocol, CheckOutcome.Ok, timer.Elapsed.TotalMilliseconds, $"через {link.Way}");
+                return new(protocol, CheckOutcome.Ok, timer.Elapsed.TotalMilliseconds, L.T($"через {link.Way}", $"via {link.Way}"));
             routes.MarkBad(link.Way);
-            return new(protocol, CheckOutcome.Reset, null, "Сервер закрыл соединение");
+            return new(protocol, CheckOutcome.Reset, null, L.T("Сервер закрыл соединение", "The server closed the connection"));
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             if (link is not null) routes.MarkBad(link.Way);
-            return new(protocol, CheckOutcome.Timeout, null, "Провайдер закрыл адреса Telegram");
+            return new(protocol, CheckOutcome.Timeout, null, L.T("Провайдер закрыл адреса Telegram", "Your provider blocks Telegram’s addresses"));
         }
         catch (Exception ex) when (ex is IOException or SocketException or WebSocketException or TimeoutException or HttpRequestException)
         {
-            return new(protocol, CheckOutcome.Unreachable, null, "Провайдер закрыл адреса Telegram");
+            return new(protocol, CheckOutcome.Unreachable, null, L.T("Провайдер закрыл адреса Telegram", "Your provider blocks Telegram’s addresses"));
         }
         finally
         {

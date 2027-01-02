@@ -1,13 +1,14 @@
 import { api } from '../bridge';
 import { useStore } from '../store';
+import { t } from '../lang';
 import { Icon } from './Icon';
 
 export type Page = 'home' | 'diagnostics' | 'settings' | 'pro';
 
-const TABS: { id: Page; label: string }[] = [
-  { id: 'home', label: 'Главная' },
-  { id: 'diagnostics', label: 'Диагностика' },
-  { id: 'settings', label: 'Настройки' },
+const tabs = (): { id: Page; label: string }[] => [
+  { id: 'home', label: t('Главная', 'Home') },
+  { id: 'diagnostics', label: t('Диагностика', 'Diagnostics') },
+  { id: 'settings', label: t('Настройки', 'Settings') },
 ];
 
 export function TitleBar({ page, onPage, lit }: { page: Page; onPage(page: Page): void; lit: boolean }) {
@@ -18,8 +19,8 @@ export function TitleBar({ page, onPage, lit }: { page: Page; onPage(page: Page)
         <BrandMark lit={lit} />
         <span>Rafferty</span>
       </div>
-      <nav className="tabs" aria-label="Разделы">
-        {TABS.map(tab => (
+      <nav className="tabs" aria-label={t('Разделы', 'Sections')}>
+        {tabs().map(tab => (
           <button key={tab.id} type="button" className={tab.id === page ? 'is-active' : undefined}
             aria-current={tab.id === page ? 'page' : undefined} onClick={() => onPage(tab.id)}>
             {tab.label}
@@ -27,15 +28,15 @@ export function TitleBar({ page, onPage, lit }: { page: Page; onPage(page: Page)
         ))}
       </nav>
       <button type="button" className={`pro-link${page === 'pro' ? ' is-active' : ''}`} aria-current={page === 'pro' ? 'page' : undefined}
-        onClick={() => onPage('pro')} title="Ручная настройка приёмов, списков и движка">
-        <Icon name="sliders" size={15} /> Для профи
+        onClick={() => onPage('pro')} title={t('Ручная настройка приёмов, списков и движка', 'Set methods, lists and the engine by hand')}>
+        <Icon name="sliders" size={15} /> {t('Для профи', 'Advanced')}
       </button>
       <div className="window-controls">
-        <button type="button" aria-label="Свернуть" onClick={() => void api.minimize()}><Icon name="minimize" size={14} /></button>
-        <button type="button" aria-label={maximized ? 'Восстановить' : 'Развернуть'} onClick={() => void api.toggleMaximize()}>
+        <button type="button" aria-label={t('Свернуть', 'Minimize')} onClick={() => void api.minimize()}><Icon name="minimize" size={14} /></button>
+        <button type="button" aria-label={maximized ? t('Восстановить', 'Restore') : t('Развернуть', 'Maximize')} onClick={() => void api.toggleMaximize()}>
           <Icon name={maximized ? 'restore' : 'maximize'} size={12} />
         </button>
-        <button type="button" aria-label="Закрыть" className="is-close" onClick={() => void api.close()}><Icon name="close" size={14} /></button>
+        <button type="button" aria-label={t('Закрыть', 'Close')} className="is-close" onClick={() => void api.close()}><Icon name="close" size={14} /></button>
       </div>
     </header>
   );

@@ -55,6 +55,12 @@ public sealed class Updater
 
     public event Action? Changed;
 
+    /// <summary>The outcome of the last check was worded in another language.</summary>
+    public void ForgetMessage()
+    {
+        if (Info.State is UpdateState.Idle or UpdateState.Failed) Set(new(UpdateState.Idle));
+    }
+
     /// <summary>Looks for a newer release and downloads it. Failures are reported in <see cref="Info"/>.</summary>
     public async Task CheckAsync(CancellationToken token = default)
     {
@@ -66,16 +72,16 @@ public sealed class Updater
             using var client = _createClient();
             if (await FindAsync(client, token).ConfigureAwait(false) is not { } release || release.Version <= _current)
             {
-                Set(new(UpdateState.Idle, Message: "У вас последняя версия."));
+                Set(new(UpdateState.Idle, Message: L.T("У вас последняя версия.", "You have the latest version.")));
                 return;
             }
 
             var version = release.Version.ToString(3);
-            _log.Info($"Найдена новая версия {version}, скачиваю.");
+            _log.Info(L.T($"Найдена новая версия {version}, скачиваю.", $"Found a new version, {version}. Downloading."));
             Set(new(UpdateState.Downloading, version));
             await DownloadAsync(client, release, version, token).ConfigureAwait(false);
             await File.WriteAllTextAsync(_recordFile, JsonSerializer.Serialize(new PendingUpdate(version, release.Sha256)), token).ConfigureAwait(false);
-            _log.Success($"Версия {version} скачана и проверена. Она включится при следующем запуске.");
+            _log.Success(L.T($"Версия {version} скачана и проверена. Она включится при следующем запуске.", $"Version {version} is downloaded and verified. It takes over at the next start."));
             Set(new(UpdateState.Ready, version, 100));
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
@@ -83,10 +89,10 @@ public sealed class Updater
             var message = ex switch
             {
                 InvalidDataException => ex.Message,
-                UnauthorizedAccessException or IOException when Info.State == UpdateState.Downloading => "Не удалось сохранить новую версию рядом с программой.",
-                _ => "Не удалось связаться с сервером обновлений. Попробую позже.",
+                UnauthorizedAccessException or IOException when Info.State == UpdateState.Downloading => L.T("Не удалось сохранить новую версию рядом с программой.", "Couldn’t save the new version next to the program."),
+                _ => L.T("Не удалось связаться с сервером обновлений. Попробую позже.", "Couldn’t reach the update server. I’ll try again later."),
             };
-            _log.Warning($"Обновление: {message} ({ex.Message})");
+            _log.Warning(L.T($"Обновление: {message} ({ex.Message})", $"Update: {message} ({ex.Message})"));
             Set(new(UpdateState.Failed, Message: message));
         }
         finally
@@ -156,7 +162,7 @@ public sealed class Updater
             using var response = await client.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var size = release.Size > 0 ? release.Size : response.Content.Headers.ContentLength ?? 0;
-            if (size is <= 0 or > MaxSize) throw new InvalidDataException("Сервер обновлений ответил непонятно. Попробую позже.");
+            if (size is <= 0 or > MaxSize) throw new InvalidDataException(L.T("Сервер обновлений ответил непонятно. Попробую позже.", "The update server gave an unexpected answer. I’ll try again later."));
             await using var source = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long total = 0;
@@ -178,7 +184,7 @@ public sealed class Updater
                 }
             }
             if (total != size || Convert.ToHexStringLower(hash.GetHashAndReset()) != release.Sha256)
-                throw new InvalidDataException("Скачанный файл повреждён и удалён.");
+                throw new InvalidDataException(L.T("Скачанный файл повреждён и удалён.", "The downloaded file was damaged and has been deleted."));
             File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.Hidden);
         }
         catch

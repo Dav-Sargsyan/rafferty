@@ -48,7 +48,7 @@ public sealed class AppLog
             {
                 File.AppendAllText(CurrentFile, $"{line.Time:HH:mm:ss.fff} [{level.ToString().ToUpperInvariant()}] {text}{Environment.NewLine}", Encoding.UTF8);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Logging must never break the engine.
             }

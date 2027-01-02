@@ -13,6 +13,12 @@ public static class Program
     private const string ShowEventName = @"Global\Rafferty2.Show";
 #endif
     private static App? _app;
+#if DEVBUILD
+    // Tests must not change the settings of the installed copy.
+    private static AppPaths Data => Environment.GetEnvironmentVariable("RAFFERTY_DATA") is { Length: > 0 } root ? new(root) : AppPaths.Default;
+#else
+    private static AppPaths Data => AppPaths.Default;
+#endif
 
     [STAThread]
     public static int Main(string[] args)
@@ -20,6 +26,8 @@ public static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Report(e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { Report(e.Exception); e.SetObserved(); };
 
+        // Until the settings are read.
+        L.Use(L.OfWindows());
         var updating = args.Length >= 2 && args[0] == Updater.ApplyArgument;
         using var mutex = new Mutex(false, MutexName);
         bool owned;
@@ -50,7 +58,7 @@ public static class Program
 #endif
             using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
             var ui = UiThread.Install();
-            _app = new App(AppPaths.Default, args.Contains("--autostart"), args.Contains(Updater.ConnectArgument));
+            _app = new App(Data, args.Contains("--autostart"), args.Contains(Updater.ConnectArgument));
             ui.Attach(_app.WindowHandle);
             ui.Run(() => _ = _app.StartAsync());
 
@@ -71,7 +79,7 @@ public static class Program
     private static int InstallUpdate(string target, IEnumerable<string> extraArguments)
     {
         var installed = Updater.Apply(Environment.ProcessPath!, target);
-        if (!installed) Report(new IOException($"Обновление не установлено: файл {target} занят или защищён от записи."));
+        if (!installed) Report(new IOException(L.T($"Обновление не установлено: файл {target} занят или защищён от записи.", $"The update was not installed: {target} is in use or write-protected.")));
         // Either way the user gets a working program back.
         var start = new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = false };
         foreach (var argument in new[] { "--relaunch", Updater.UpdatedArgument }.Concat(extraArguments)) start.ArgumentList.Add(argument);
@@ -85,7 +93,7 @@ public static class Program
         if (ex is null) return;
         try
         {
-            if (_app?.Log is { } log) log.Error($"Необработанная ошибка: {ex}");
+            if (_app?.Log is { } log) log.Error(L.T($"Необработанная ошибка: {ex}", $"Unhandled error: {ex}"));
             else
             {
                 Directory.CreateDirectory(AppPaths.Default.Logs);

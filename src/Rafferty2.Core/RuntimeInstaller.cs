@@ -49,13 +49,13 @@ public sealed class RuntimeInstaller(AppPaths paths)
     /// <summary>Checks the extracted engine files against the hashes written at extraction time.</summary>
     public async Task VerifyEngineAsync(CancellationToken token = default)
     {
-        if (!File.Exists(paths.RuntimeManifest)) throw new FileNotFoundException("Файлы движка не установлены.");
+        if (!File.Exists(paths.RuntimeManifest)) throw new FileNotFoundException(L.T("Файлы движка не установлены.", "The engine files are not installed."));
         var manifest = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(paths.RuntimeManifest, token).ConfigureAwait(false))!;
         foreach (var (relative, hash) in manifest.Where(e => e.Key.StartsWith("bin/", StringComparison.Ordinal) || e.Key.StartsWith("lua/", StringComparison.Ordinal)))
         {
             var path = Resolve(relative)!;
             if (!File.Exists(path) || !string.Equals(await HashFileAsync(path, token).ConfigureAwait(false), hash, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Файл движка повреждён или изменён: {relative}. Перезапустите приложение, чтобы восстановить его.");
+                throw new InvalidDataException(L.T($"Файл движка повреждён или изменён: {relative}. Перезапустите приложение, чтобы восстановить его.", $"An engine file is damaged or changed: {relative}. Restart the program to restore it."));
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
+using Rafferty2.Core;
 using static Rafferty2.App.Native;
 
 namespace Rafferty2.App;
@@ -47,7 +48,7 @@ internal sealed class HostWindow
                 hIcon = LoadImage(instance, 32512, 1, IconSize(11), IconSize(11), 0x8000 /* LR_SHARED */),
                 hIconSm = LoadImage(instance, 32512, 1, IconSize(49), IconSize(49), 0x8000),
             };
-            if (RegisterClassEx(&wc) == 0) throw new InvalidOperationException("Не удалось зарегистрировать окно.");
+            if (RegisterClassEx(&wc) == 0) throw new InvalidOperationException(L.T("Не удалось зарегистрировать окно.", "Couldn’t register the window."));
         }
 
         var dpi = GetDpiForSystem();
@@ -55,7 +56,7 @@ internal sealed class HostWindow
         var height = Scale(LogicalHeight, dpi);
         Handle = CreateWindowEx(WS_EX_APPWINDOW, ClassName, "Rafferty", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             unchecked((int)0x80000000), unchecked((int)0x80000000), width, height, 0, 0, instance, 0);
-        if (Handle == 0) throw new InvalidOperationException($"Не удалось создать окно (код {Marshal.GetLastPInvokeError()}).");
+        if (Handle == 0) throw new InvalidOperationException(L.T($"Не удалось создать окно (код {Marshal.GetLastPInvokeError()}).", $"Couldn’t create the window (code {Marshal.GetLastPInvokeError()})."));
 
         Center();
         ApplyDwmStyling();
@@ -114,7 +115,7 @@ internal sealed class HostWindow
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                 _web?.Reload();
         };
-        _web.Navigate($"{Origin}/index.html");
+        _web.Navigate($"{Origin}/index.html?lang={L.Code}");
         SetPageActive(IsVisible);
     }
 

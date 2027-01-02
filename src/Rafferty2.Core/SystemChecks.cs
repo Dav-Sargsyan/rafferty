@@ -44,25 +44,25 @@ public sealed class SystemChecks(AppPaths paths)
         var checks = new List<SystemCheck>
         {
             WindowsSystem.IsAdministrator()
-                ? new("admin", "Права администратора", CheckSeverity.Ok, "Есть")
-                : new("admin", "Права администратора", CheckSeverity.Problem, "Без них Rafferty не может обходить блокировки. Перезапустите программу — Windows спросит разрешение.", "Перезапустить"),
+                ? new("admin", L.T("Права администратора", "Administrator rights"), CheckSeverity.Ok, L.T("Есть", "Granted"))
+                : new("admin", L.T("Права администратора", "Administrator rights"), CheckSeverity.Problem, L.T("Без них Rafferty не может обходить блокировки. Перезапустите программу — Windows спросит разрешение.", "Rafferty can’t bypass blocks without them. Restart the program and Windows will ask for permission."), L.T("Перезапустить", "Restart")),
             WindowsSystem.QueryService("BFE") == ServiceStatus.Running
-                ? new("bfe", "Служба фильтрации Windows", CheckSeverity.Ok, "Работает")
-                : new("bfe", "Служба фильтрации Windows", CheckSeverity.Problem, "Служба «Base Filtering Engine» выключена, без неё обход не работает.", "Запустить"),
+                ? new("bfe", L.T("Служба фильтрации Windows", "Windows filtering service"), CheckSeverity.Ok, L.T("Работает", "Running"))
+                : new("bfe", L.T("Служба фильтрации Windows", "Windows filtering service"), CheckSeverity.Problem, L.T("Служба «Base Filtering Engine» выключена, без неё обход не работает.", "The Base Filtering Engine service is off, and the bypass doesn’t work without it."), L.T("Запустить", "Start")),
         };
 
         var foreign = Engine.FindForeignEngines(paths.Engine);
         var services = ForeignServices.Where(s => WindowsSystem.QueryService(s) == ServiceStatus.Running).ToArray();
         checks.Add(foreign.Count == 0 && services.Length == 0
-            ? new("foreign", "Другие программы обхода", CheckSeverity.Ok, "Не найдены")
-            : new("foreign", "Другие программы обхода", CheckSeverity.Problem,
-                $"Работает {string.Join(", ", foreign.Concat(services))}. Две программы обхода мешают друг другу.", "Закрыть их"));
+            ? new("foreign", L.T("Другие программы обхода", "Other bypass programs"), CheckSeverity.Ok, L.T("Не найдены", "None found"))
+            : new("foreign", L.T("Другие программы обхода", "Other bypass programs"), CheckSeverity.Problem,
+                L.T($"Работает {string.Join(", ", foreign.Concat(services))}. Две программы обхода мешают друг другу.", $"Running: {string.Join(", ", foreign.Concat(services))}. Two bypass programs get in each other’s way."), L.T("Закрыть их", "Close them")));
 
         var interfering = Interfering.Where(i => Process.GetProcessesByName(i.Process).Length > 0).Select(i => i.Name).ToArray();
         checks.Add(interfering.Length == 0
-            ? new("interfering", "Программы, которые могут мешать", CheckSeverity.Ok, "Не найдены")
-            : new("interfering", "Программы, которые могут мешать", CheckSeverity.Warning,
-                $"Запущен {string.Join(", ", interfering)}. Если сайты не открываются, временно выключите его."));
+            ? new("interfering", L.T("Программы, которые могут мешать", "Programs that may interfere"), CheckSeverity.Ok, L.T("Не найдены", "None found"))
+            : new("interfering", L.T("Программы, которые могут мешать", "Programs that may interfere"), CheckSeverity.Warning,
+                L.T($"Запущен {string.Join(", ", interfering)}. Если сайты не открываются, временно выключите его.", $"Running: {string.Join(", ", interfering)}. If sites won’t open, turn it off for a while.")));
 
         checks.Add(Proxy());
         checks.Add(await DnsAsync(token).ConfigureAwait(false));
@@ -78,7 +78,7 @@ public sealed class SystemChecks(AppPaths paths)
         {
             case "bfe":
                 var (bfe, _) = await WindowsSystem.RunAsync("net", "start BFE", token).ConfigureAwait(false);
-                return bfe == 0 ? "Служба фильтрации запущена." : "Не удалось запустить службу фильтрации. Перезагрузите компьютер.";
+                return bfe == 0 ? L.T("Служба фильтрации запущена.", "The filtering service is running.") : L.T("Не удалось запустить службу фильтрации. Перезагрузите компьютер.", "Couldn’t start the filtering service. Restart the computer.");
             case "foreign":
                 var stopped = 0;
                 foreach (var name in ForeignEngines)
@@ -98,25 +98,25 @@ public sealed class SystemChecks(AppPaths paths)
                     }
                 }
                 stopped += ForeignServices.Count(WindowsSystem.StopService);
-                return stopped == 0 ? "Не удалось закрыть другие программы обхода. Закройте их вручную." : "Другие программы обхода закрыты. Чтобы они не запускались снова, удалите их.";
+                return stopped == 0 ? L.T("Не удалось закрыть другие программы обхода. Закройте их вручную.", "Couldn’t close the other bypass programs. Close them yourself.") : L.T("Другие программы обхода закрыты. Чтобы они не запускались снова, удалите их.", "The other bypass programs are closed. Uninstall them to keep them from starting again.");
             case "proxy":
                 using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true))
                     key?.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
-                return "Прокси выключен.";
+                return L.T("Прокси выключен.", "The proxy is off.");
             case "dns":
                 return await EnableSecureDnsAsync(token).ConfigureAwait(false);
             case "dns-reset":
                 foreach (var adapter in ActiveAdapters())
                     await WindowsSystem.RunAsync("netsh", $"interface ipv4 set dnsservers name=\"{adapter.Name}\" source=dhcp", token).ConfigureAwait(false);
                 await WindowsSystem.RunAsync("ipconfig", "/flushdns", token).ConfigureAwait(false);
-                return "DNS снова выдаёт провайдер.";
+                return L.T("DNS снова выдаёт провайдер.", "DNS comes from your provider again.");
             case "hosts":
                 return FixHosts();
             case "tcp-timestamps":
                 var (code, _) = await WindowsSystem.RunAsync("netsh", "interface tcp set global timestamps=enabled", token).ConfigureAwait(false);
-                return code == 0 ? "Настройка TCP включена." : "Не удалось включить настройку TCP.";
+                return code == 0 ? L.T("Настройка TCP включена.", "The TCP setting is on.") : L.T("Не удалось включить настройку TCP.", "Couldn’t turn the TCP setting on.");
             default:
-                throw new ArgumentException($"Для «{id}» нет исправления.");
+                throw new ArgumentException(L.T($"Для «{id}» нет исправления.", $"There is no fix for “{id}”."));
         }
     }
 
@@ -126,8 +126,8 @@ public sealed class SystemChecks(AppPaths paths)
         var enabled = key?.GetValue("ProxyEnable") is int value && value == 1;
         var server = key?.GetValue("ProxyServer") as string;
         return enabled
-            ? new("proxy", "Прокси", CheckSeverity.Warning, $"Включён прокси {server}. Браузер идёт через него, а не через Rafferty.", "Выключить")
-            : new("proxy", "Прокси", CheckSeverity.Ok, "Выключен");
+            ? new("proxy", L.T("Прокси", "Proxy"), CheckSeverity.Warning, L.T($"Включён прокси {server}. Браузер идёт через него, а не через Rafferty.", $"The proxy {server} is on. Your browser goes through it instead of Rafferty."), L.T("Выключить", "Turn off"))
+            : new("proxy", L.T("Прокси", "Proxy"), CheckSeverity.Ok, L.T("Выключен", "Off"));
     }
 
     /// <summary>
@@ -136,9 +136,9 @@ public sealed class SystemChecks(AppPaths paths)
     /// </summary>
     private static async Task<SystemCheck> DnsAsync(CancellationToken token)
     {
-        const string title = "Адреса сайтов (DNS)";
+        var title = L.T("Адреса сайтов (DNS)", "Site addresses (DNS)");
         if (UsesSecureDns())
-            return new("dns-reset", title, CheckSeverity.Ok, "Используется безопасный DNS Cloudflare.", "Вернуть как было");
+            return new("dns-reset", title, CheckSeverity.Ok, L.T("Используется безопасный DNS Cloudflare.", "Cloudflare’s secure DNS is in use."), L.T("Вернуть как было", "Undo"));
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
@@ -150,14 +150,14 @@ public sealed class SystemChecks(AppPaths paths)
                 try { system = await Dns.GetHostAddressesAsync(name, AddressFamily.InterNetwork, token).ConfigureAwait(false); }
                 catch (SocketException) { system = []; }
                 if (system.Length == 0 || system.All(IsBogus))
-                    return new("dns", title, CheckSeverity.Problem, $"Провайдер подменяет адрес {name}. Включите безопасный DNS — это решает проблему.", "Включить безопасный DNS");
+                    return new("dns", title, CheckSeverity.Problem, L.T($"Провайдер подменяет адрес {name}. Включите безопасный DNS — это решает проблему.", $"Your provider forges the address of {name}. Secure DNS solves this."), L.T("Включить безопасный DNS", "Turn on secure DNS"));
             }
-            return new("dns", title, CheckSeverity.Ok, "Провайдер не подменяет адреса.");
+            return new("dns", title, CheckSeverity.Ok, L.T("Провайдер не подменяет адреса.", "Your provider doesn’t forge addresses."));
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
             if (token.IsCancellationRequested) throw;
-            return new("dns", title, CheckSeverity.Info, "Не удалось проверить.", null);
+            return new("dns", title, CheckSeverity.Info, L.T("Не удалось проверить.", "Couldn’t check."), null);
         }
     }
 
@@ -199,7 +199,7 @@ public sealed class SystemChecks(AppPaths paths)
     private static async Task<string> EnableSecureDnsAsync(CancellationToken token)
     {
         var adapters = ActiveAdapters().ToArray();
-        if (adapters.Length == 0) return "Нет активного подключения к сети.";
+        if (adapters.Length == 0) return L.T("Нет активного подключения к сети.", "There is no active network connection.");
         var changed = 0;
         foreach (var adapter in adapters)
         {
@@ -212,7 +212,7 @@ public sealed class SystemChecks(AppPaths paths)
         foreach (var server in SecureDns)
             await WindowsSystem.RunAsync("netsh", $"dns add encryption server={server} dohtemplate=https://cloudflare-dns.com/dns-query autoupgrade=yes udpfallback=no", token).ConfigureAwait(false);
         await WindowsSystem.RunAsync("ipconfig", "/flushdns", token).ConfigureAwait(false);
-        return changed > 0 ? "Включён безопасный DNS Cloudflare." : "Не удалось изменить DNS.";
+        return changed > 0 ? L.T("Включён безопасный DNS Cloudflare.", "Cloudflare’s secure DNS is on.") : L.T("Не удалось изменить DNS.", "Couldn’t change DNS.");
     }
 
     private SystemCheck Hosts()
@@ -221,14 +221,14 @@ public sealed class SystemChecks(AppPaths paths)
         {
             var hits = ReadHostsLines().Select(l => l.Trim()).Where(IsBlockingHostsLine).Take(3).ToArray();
             return hits.Length == 0
-                ? new("hosts", "Файл hosts", CheckSeverity.Ok, "Ничего лишнего")
-                : new("hosts", "Файл hosts", CheckSeverity.Warning, $"В нём есть строки для YouTube, Discord или Twitch, они мешают: {string.Join("; ", hits)}", "Убрать эти строки");
+                ? new("hosts", L.T("Файл hosts", "Hosts file"), CheckSeverity.Ok, L.T("Ничего лишнего", "Nothing unusual"))
+                : new("hosts", L.T("Файл hosts", "Hosts file"), CheckSeverity.Warning, L.T($"В нём есть строки для YouTube, Discord или Twitch, они мешают: {string.Join("; ", hits)}", $"It has lines for YouTube, Discord or Twitch that get in the way: {string.Join("; ", hits)}"), L.T("Убрать эти строки", "Remove these lines"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return ex is FileNotFoundException or DirectoryNotFoundException
-                ? new("hosts", "Файл hosts", CheckSeverity.Ok, "Файла нет — ничего не мешает")
-                : new("hosts", "Файл hosts", CheckSeverity.Info, "Не удалось прочитать: файл закрыт антивирусом или другой программой");
+                ? new("hosts", L.T("Файл hosts", "Hosts file"), CheckSeverity.Ok, L.T("Файла нет — ничего не мешает", "There is no such file, so nothing is in the way"))
+                : new("hosts", L.T("Файл hosts", "Hosts file"), CheckSeverity.Info, L.T("Не удалось прочитать: файл закрыт антивирусом или другой программой", "Couldn’t read it: the file is locked by an antivirus or another program"));
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class SystemChecks(AppPaths paths)
             changed++;
         }
         File.WriteAllLines(HostsPath, lines);
-        return $"Строк убрано: {changed}. Копия старого файла — hosts.rafferty-backup.";
+        return L.T($"Строк убрано: {changed}. Копия старого файла — hosts.rafferty-backup.", $"Lines removed: {changed}. The old file is saved as hosts.rafferty-backup.");
     }
 
     /// <summary>
@@ -275,20 +275,20 @@ public sealed class SystemChecks(AppPaths paths)
 
     private static async Task<SystemCheck> TcpTimestampsAsync(CancellationToken token)
     {
-        const string title = "Настройка TCP";
+        var title = L.T("Настройка TCP", "TCP setting");
         try
         {
             var (_, output) = await WindowsSystem.RunAsync("netsh", "interface tcp show global", token).ConfigureAwait(false);
             return ParseTimestamps(output) switch
             {
-                true => new("tcp-timestamps", title, CheckSeverity.Ok, "В порядке"),
-                false => new("tcp-timestamps", title, CheckSeverity.Warning, "Выключены метки времени, которые нужны части способов обхода.", "Включить"),
-                null => new("tcp-timestamps", title, CheckSeverity.Info, "Не удалось проверить"),
+                true => new("tcp-timestamps", title, CheckSeverity.Ok, L.T("В порядке", "OK")),
+                false => new("tcp-timestamps", title, CheckSeverity.Warning, L.T("Выключены метки времени, которые нужны части способов обхода.", "Timestamps are off, and some bypass methods need them."), L.T("Включить", "Turn on")),
+                null => new("tcp-timestamps", title, CheckSeverity.Info, L.T("Не удалось проверить", "Couldn’t check")),
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new("tcp-timestamps", title, CheckSeverity.Info, "Не удалось проверить");
+            return new("tcp-timestamps", title, CheckSeverity.Info, L.T("Не удалось проверить", "Couldn’t check"));
         }
     }
 
@@ -325,15 +325,15 @@ public sealed class SystemChecks(AppPaths paths)
             .Where(n => n.NetworkInterfaceType == NetworkInterfaceType.Ppp
                      || VpnMarks.Any(m => n.Description.Contains(m, StringComparison.OrdinalIgnoreCase) || n.Name.Contains(m, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
-        if (adapters.Length == 0) return new("vpn", "VPN", CheckSeverity.Ok, "Выключен");
+        if (adapters.Length == 0) return new("vpn", "VPN", CheckSeverity.Ok, L.T("Выключен", "Off"));
 
         var internet = InternetAdapter();
         var carrying = adapters.FirstOrDefault(n => n.Id == internet?.Id);
         if (carrying is not null && !IsLanOnly(carrying))
-            return new("vpn", "VPN", CheckSeverity.Info, $"Интернет идёт через {carrying.Name}. Пока он включён, Rafferty не нужен, а проверка показывает работу VPN, а не обхода.");
+            return new("vpn", "VPN", CheckSeverity.Info, L.T($"Интернет идёт через {carrying.Name}. Пока он включён, Rafferty не нужен, а проверка показывает работу VPN, а не обхода.", $"Your internet goes through {carrying.Name}. While it is on you don’t need Rafferty, and checks show how the VPN works, not the bypass."));
 
         var names = string.Join(", ", adapters.Select(n => n.Name).Distinct(StringComparer.OrdinalIgnoreCase));
-        return new("vpn", "VPN", CheckSeverity.Ok, $"Есть {names}, но интернет идёт мимо — не мешает");
+        return new("vpn", "VPN", CheckSeverity.Ok, L.T($"Есть {names}, но интернет идёт мимо — не мешает", $"{names} is installed, but your internet doesn’t go through it, so it’s not in the way"));
     }
 
     private static bool IsLanOnly(NetworkInterface n) =>

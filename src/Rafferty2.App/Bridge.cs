@@ -62,7 +62,7 @@ internal sealed class Bridge
     private async Task<object?> DispatchAsync(string method, JsonElement p)
     {
         string Str(string name) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.GetString() is { } s
-            ? s : throw new ArgumentException($"Нет параметра {name}.");
+            ? s : throw new ArgumentException(L.T($"Нет параметра {name}.", $"Missing parameter {name}."));
         string? OptionalStr(string name) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
         switch (method)
@@ -91,11 +91,11 @@ internal sealed class Bridge
                 if (check == "admin")
                 {
                     _app.RelaunchElevated();
-                    return "Windows спросит разрешение на запуск.";
+                    return L.T("Windows спросит разрешение на запуск.", "Windows will ask for permission.");
                 }
                 return await _core.Checks.FixAsync(check);
             case "saveSettings":
-                await _core.SaveSettingsAsync(p.Deserialize<AppSettings>(Json) ?? throw new ArgumentException("Пустые настройки."));
+                await _core.SaveSettingsAsync(p.Deserialize<AppSettings>(Json) ?? throw new ArgumentException(L.T("Пустые настройки.", "Empty settings.")));
                 return null;
             case "setManualRecipe":
                 var recipe = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("recipe", out var r) && r.ValueKind == JsonValueKind.Object
@@ -140,7 +140,7 @@ internal sealed class Bridge
             case "toggleMaximize": _window.ToggleMaximize(); return null;
             case "close": _app.RequestClose(); return null;
             case "startResize": _window.StartResize(Str("edge")); return null;
-            default: throw new NotSupportedException($"Неизвестная команда: {method}");
+            default: throw new NotSupportedException(L.T($"Неизвестная команда: {method}", $"Unknown command: {method}"));
         }
     }
 

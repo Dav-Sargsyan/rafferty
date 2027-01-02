@@ -15,7 +15,13 @@ public sealed record ProbeHost(string Host, int ReadBytes = 0, bool Browser = fa
 
 /// <summary>A service as the user sees it. <see cref="Group"/> links it to a tuning group; null marks a control target.</summary>
 /// <param name="Playback">YouTube only: ask for more after pauses, the way a player and an open page do. Takes about twenty seconds.</param>
-public sealed record ProbeTarget(string Id, string Name, IReadOnlyList<ProbeHost> Hosts, string? Group, bool Playback = false);
+public sealed record ProbeTarget(string Id, string Name, IReadOnlyList<ProbeHost> Hosts, string? Group, bool Playback = false)
+{
+    /// <summary>Set where the name differs by language; the targets themselves are made once.</summary>
+    public string? EnglishName { get; init; }
+
+    public string ShownName => EnglishName is null ? Name : L.T(Name, EnglishName);
+}
 
 public static class ProbeTargets
 {
@@ -27,7 +33,7 @@ public static class ProbeTargets
         [new("www.youtube.com", 128 * 1024, Browser: true), new("i.ytimg.com"), new("yt3.ggpht.com")], TuneGroups.Youtube);
 
     /// <summary>YouTube's video servers, checked with a real download by <see cref="VideoProbe"/>.</summary>
-    public static readonly ProbeTarget Video = new(VideoProbe.TargetId, "Видео YouTube", [], TuneGroups.Video);
+    public static readonly ProbeTarget Video = new(VideoProbe.TargetId, "Видео YouTube", [], TuneGroups.Video) { EnglishName = "YouTube video" };
 
     /// <summary>Twitch's site and stream servers, checked by <see cref="TwitchProbe"/>.</summary>
     public static readonly ProbeTarget Twitch = new(TwitchProbe.TargetId, "Twitch", [], TuneGroups.Twitch);
@@ -36,14 +42,14 @@ public static class ProbeTargets
         [new("discord.com", 128 * 1024, Browser: true), new("gateway.discord.gg"), new("cdn.discordapp.com"), new("updates.discord.com")], TuneGroups.Sites);
 
     /// <summary>Discord voice servers, found and checked by <see cref="VoiceProbe"/>.</summary>
-    public static readonly ProbeTarget Voice = new(VoiceProbe.TargetId, "Голос Discord", [], TuneGroups.Voice);
+    public static readonly ProbeTarget Voice = new(VoiceProbe.TargetId, "Голос Discord", [], TuneGroups.Voice) { EnglishName = "Discord voice" };
 
     /// <summary>Telegram's data centers, checked by <see cref="TelegramProbe"/>. Closed by address, so no tuning group.</summary>
     public static readonly ProbeTarget Telegram = new(TelegramProbe.TargetId, "Telegram", [], null);
 
     /// <summary>Sites that are never blocked: if they fail too, the problem is the connection itself.</summary>
     public static readonly ProbeTarget Internet = new("internet", "Интернет",
-        [new("ya.ru"), new("www.google.com")], null);
+        [new("ya.ru"), new("www.google.com")], null) { EnglishName = "Internet" };
 
     public static readonly IReadOnlyList<ProbeTarget> All = [Youtube, Video, Discord, Voice, Twitch, Telegram, Internet];
 
@@ -142,7 +148,7 @@ public sealed class Probe
             var checks = await Task.WhenAll(running).ConfigureAwait(false);
             // An open page keeps one connection and comes back to it with every click.
             if (target.Playback && host.Browser && checks.All(c => c.Outcome == CheckOutcome.Ok)
-                && await VideoProbe.WatchAsync(host.Host, i => new HttpRequestMessage(HttpMethod.Get, $"https://{host.Host}{(i == 0 ? "/" : "/generate_204")}"), options, token, "Сайт зависнет").ConfigureAwait(false) is { } watched)
+                && await VideoProbe.WatchAsync(host.Host, i => new HttpRequestMessage(HttpMethod.Get, $"https://{host.Host}{(i == 0 ? "/" : "/generate_204")}"), options, token, L.T("Сайт зависнет", "The site will freeze")).ConfigureAwait(false) is { } watched)
                 checks = [.. checks, watched];
             var result = new HostCheck(target.Id, host.Host, checks);
             progress?.Report(result);
@@ -166,7 +172,7 @@ public sealed class Probe
         return list.Select(target =>
         {
             var hosts = results.Where(r => r.TargetId == target.Id).ToArray();
-            return new TargetReport(target.Id, target.Name, Summarize(hosts), hosts);
+            return new TargetReport(target.Id, target.ShownName, Summarize(hosts), hosts);
         }).ToArray();
     }
 
@@ -238,7 +244,7 @@ public sealed class Probe
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return new(protocol, CheckOutcome.Timeout, null, "Нет ответа: соединение зависло");
+            return new(protocol, CheckOutcome.Timeout, null, L.T("Нет ответа: соединение зависло", "No reply: the connection froze"));
         }
         catch (HttpRequestException ex)
         {
@@ -276,17 +282,17 @@ public sealed class Probe
             }
             var mbps = late || total >= VideoProbe.MinSpeedBytes ? total * 8 / 1e6 / Math.Max(0.001, timer.Elapsed.TotalSeconds) : (double?)null;
             return mbps < VideoProbe.MinMbps
-                ? new(protocol, CheckOutcome.Slow, latency, $"Слишком медленно: {mbps:0.0} Мбит/с", total, mbps)
-                : new(protocol, CheckOutcome.Ok, latency, $"{status}, получено {total / 1024} КБ{(mbps is null ? "" : $", {mbps:0} Мбит/с")}", total, mbps);
+                ? new(protocol, CheckOutcome.Slow, latency, L.T($"Слишком медленно: {mbps:0.0} Мбит/с", $"Too slow: {mbps:0.0} Mbps"), total, mbps)
+                : new(protocol, CheckOutcome.Ok, latency, L.T($"{status}, получено {total / 1024} КБ{(mbps is null ? "" : $", {mbps:0} Мбит/с")}", $"{status}, received {total / 1024} KB{(mbps is null ? "" : $", {mbps:0} Mbps")}"), total, mbps);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return new(protocol, CheckOutcome.Stalled, null, $"Загрузка остановилась на {total / 1024} КБ — так провайдер обрывает соединение", total);
+            return new(protocol, CheckOutcome.Stalled, null, L.T($"Загрузка остановилась на {total / 1024} КБ — так провайдер обрывает соединение", $"The download stopped at {total / 1024} KB: that’s how a provider cuts a connection"), total);
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException)
         {
             var classified = Classify(protocol, ex);
-            return classified with { Detail = $"{classified.Detail} на {total / 1024} КБ", Bytes = total };
+            return classified with { Detail = L.T($"{classified.Detail} на {total / 1024} КБ", $"{classified.Detail} at {total / 1024} KB"), Bytes = total };
         }
     }
 
@@ -297,29 +303,29 @@ public sealed class Probe
             switch (inner)
             {
                 case SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain }:
-                    return new(protocol, CheckOutcome.Dns, null, "Адрес сайта не найден (DNS)");
+                    return new(protocol, CheckOutcome.Dns, null, L.T("Адрес сайта не найден (DNS)", "Site address not found (DNS)"));
                 case SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted }:
-                    return new(protocol, CheckOutcome.Reset, null, "Соединение сброшено");
+                    return new(protocol, CheckOutcome.Reset, null, L.T("Соединение сброшено", "The connection was reset"));
                 case SocketException { SocketErrorCode: SocketError.TimedOut }:
-                    return new(protocol, CheckOutcome.Timeout, null, "Нет ответа от сервера");
+                    return new(protocol, CheckOutcome.Timeout, null, L.T("Нет ответа от сервера", "No reply from the server"));
                 case SocketException { SocketErrorCode: SocketError.NetworkUnreachable or SocketError.HostUnreachable }:
-                    return new(protocol, CheckOutcome.Error, null, "Нет подключения к сети");
+                    return new(protocol, CheckOutcome.Error, null, L.T("Нет подключения к сети", "No network connection"));
                 case AuthenticationException auth when auth.Message.Contains("certificate", StringComparison.OrdinalIgnoreCase)
                                                     || auth.Message.Contains("сертификат", StringComparison.OrdinalIgnoreCase):
-                    return new(protocol, CheckOutcome.Certificate, null, "Сайт подменён: провайдер или файл hosts перехватывают его");
+                    return new(protocol, CheckOutcome.Certificate, null, L.T("Сайт подменён: провайдер или файл hosts перехватывают его", "The site is forged: your provider or the hosts file intercepts it"));
                 case AuthenticationException:
-                    return new(protocol, CheckOutcome.Reset, null, "Защищённое соединение прервано");
+                    return new(protocol, CheckOutcome.Reset, null, L.T("Защищённое соединение прервано", "The secure connection was cut off"));
                 case IOException io when io.Message.Contains("forcibly closed", StringComparison.OrdinalIgnoreCase)
                                       || io.Message.Contains("принудительно", StringComparison.OrdinalIgnoreCase)
                                       || io.Message.Contains("unexpected EOF", StringComparison.OrdinalIgnoreCase)
                                       || io.Message.Contains("0 bytes", StringComparison.OrdinalIgnoreCase):
-                    return new(protocol, CheckOutcome.Reset, null, "Соединение сброшено");
+                    return new(protocol, CheckOutcome.Reset, null, L.T("Соединение сброшено", "The connection was reset"));
             }
         }
         if (ex is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError })
-            return new(protocol, CheckOutcome.Dns, null, "Адрес сайта не найден (DNS)");
+            return new(protocol, CheckOutcome.Dns, null, L.T("Адрес сайта не найден (DNS)", "Site address not found (DNS)"));
         if (ex is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError })
-            return new(protocol, CheckOutcome.Reset, null, "Защищённое соединение прервано");
+            return new(protocol, CheckOutcome.Reset, null, L.T("Защищённое соединение прервано", "The secure connection was cut off"));
         return new(protocol, CheckOutcome.Error, null, ex.GetBaseException().Message);
     }
 }

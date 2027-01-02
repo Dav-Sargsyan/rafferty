@@ -45,7 +45,7 @@ public static class VoiceProbe
         var checks = await Task.WhenAll(servers.Select(async server =>
         {
             var check = await PingAsync(server.Ip, timeout, token).ConfigureAwait(false);
-            var host = new HostCheck(TargetId, $"Сервер {server.Region}", [check]);
+            var host = new HostCheck(TargetId, L.T($"Сервер {server.Region}", $"Server {server.Region}"), [check]);
             progress?.Report(host);
             return host;
         })).ConfigureAwait(false);
@@ -145,12 +145,12 @@ public static class VoiceProbe
                 // Something else arrived, or one of the ports refused: the answer may still come.
                 catch (SocketException ex) when (ex.SocketErrorCode is SocketError.MessageSize or SocketError.ConnectionReset) { continue; }
                 if (IsDiscoveryReply(buffer.AsSpan(0, received.ReceivedBytes), ssrc))
-                    return new("UDP", CheckOutcome.Ok, timer.Elapsed.TotalMilliseconds, "Голосовой сервер ответил");
+                    return new("UDP", CheckOutcome.Ok, timer.Elapsed.TotalMilliseconds, L.T("Голосовой сервер ответил", "The voice server replied"));
             }
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return new("UDP", CheckOutcome.Timeout, null, "Голосовой сервер не отвечает — звонки не пройдут");
+            return new("UDP", CheckOutcome.Timeout, null, L.T("Голосовой сервер не отвечает — звонки не пройдут", "The voice server doesn’t respond, so calls won’t connect"));
         }
         catch (SocketException ex)
         {

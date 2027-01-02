@@ -6,6 +6,7 @@ import { ResizeEdges, TitleBar, type Page } from './components/TitleBar';
 import { RepairSheet } from './components/RepairSheet';
 import { Icon } from './components/Icon';
 import { isDesktop } from './bridge';
+import { t } from './lang';
 import { Home } from './pages/Home';
 import { Diagnostics } from './pages/Diagnostics';
 import { Settings } from './pages/Settings';
@@ -31,10 +32,10 @@ function App() {
       </main>
       {repairing && <RepairSheet onClose={() => setRepairing(false)} onDiagnostics={() => setPage('diagnostics')} />}
       <div className="toasts" role="status" aria-live="polite">
-        {toasts.map(t => (
-          <div key={t.id} className={`toast is-${t.kind}`}>
-            <span>{t.text}</span>
-            <button type="button" aria-label="Закрыть уведомление" onClick={() => dismiss(t.id)}><Icon name="close" size={12} /></button>
+        {toasts.map(toast => (
+          <div key={toast.id} className={`toast is-${toast.kind}`}>
+            <span>{toast.text}</span>
+            <button type="button" aria-label={t('Закрыть уведомление', 'Dismiss notification')} onClick={() => dismiss(toast.id)}><Icon name="close" size={12} /></button>
           </div>
         ))}
       </div>

@@ -15,6 +15,12 @@ public enum YoutubeWsMode { Off, On, Fake, Disorder, Disorder2 }
 
 public sealed record AppSettings
 {
+    /// <summary>
+    /// Language of the program, "ru" or "en". Missing in files written before 2.0.8, when there was only
+    /// Russian: those users keep it. A new installation takes the language of Windows.
+    /// </summary>
+    public string Language { get; init; } = "";
+
     /// <summary>A recipe chosen by hand in the professional settings; null lets tuning decide.</summary>
     public Recipe? ManualRecipe { get; init; }
     public bool ConnectOnLaunch { get; init; } = true;
@@ -51,6 +57,7 @@ public sealed record AppSettings
 
     public AppSettings Normalize() => this with
     {
+        Language = L.Known(Language) ?? L.Russian,
         Telegram = Telegram && TelegramPort is > 0 and <= 65535 && TelegramSecret.Length == 32 && TelegramSecret.All(char.IsAsciiHexDigit),
         GameTcpPorts = PortRanges.Normalize(GameTcpPorts) ?? "1024-65535",
         GameUdpPorts = PortRanges.Normalize(GameUdpPorts) ?? "1024-65535",

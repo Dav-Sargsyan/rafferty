@@ -59,8 +59,8 @@ public sealed class TelegramProxy : IAsyncDisposable
         catch (SocketException ex)
         {
             listener.Dispose();
-            _log.Warning($"Telegram: порт {port} занят ({ex.SocketErrorCode}).");
-            Set(new(Problem: $"Порт {port} занят другой программой."));
+            _log.Warning(L.T($"Telegram: порт {port} занят ({ex.SocketErrorCode}).", $"Telegram: port {port} is in use ({ex.SocketErrorCode})."));
+            Set(new(Problem: L.T($"Порт {port} занят другой программой.", $"Another program is using port {port}.")));
             return false;
         }
         _listener = listener;
@@ -114,14 +114,14 @@ public sealed class TelegramProxy : IAsyncDisposable
             using var cipher = TelegramCipher.Accept(opening, secret);
             if (cipher is null)
             {
-                Report("Telegram: неверный ключ прокси. Нажмите «Подключить» в Rafferty ещё раз.");
+                Report(L.T("Telegram: неверный ключ прокси. Нажмите «Подключить» в Rafferty ещё раз.", "Telegram: wrong proxy key. Press “Connect” in Rafferty again."));
                 return;
             }
             Count(+1);
             counted = true;
             await using var link = await _routes.ConnectAsync(cipher.Framing, cipher.Dc, ConnectTimeout, cts.Token).ConfigureAwait(false);
             var route = link.Way.ToString();
-            if (Interlocked.Exchange(ref _lastRoute, route) is null) _log.Info($"Telegram подключён: {route}.");
+            if (Interlocked.Exchange(ref _lastRoute, route) is null) _log.Info(L.T($"Telegram подключён: {route}.", $"Telegram is connected: {route}."));
 
             var answered = false;
             var started = Environment.TickCount64;
@@ -134,7 +134,7 @@ public sealed class TelegramProxy : IAsyncDisposable
             if (!answered && !stop.IsCancellationRequested && Environment.TickCount64 - started > SilenceLimit.TotalMilliseconds)
             {
                 _routes.MarkBad(link.Way);
-                Report($"Telegram: {route} не отвечает, пробую другой адрес.");
+                Report(L.T($"Telegram: {route} не отвечает, пробую другой адрес.", $"Telegram: {route} does not respond, trying another address."));
             }
         }
         catch (Exception) when (stop.IsCancellationRequested) { }

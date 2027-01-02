@@ -53,7 +53,7 @@ public static partial class TwitchProbe
 
     private static async Task<ProtocolCheck> DownloadAsync(HttpClient client, ProbeOptions options, CancellationToken token)
     {
-        const string protocol = "Загрузка";
+        var protocol = L.T("Загрузка", "Download");
         if (_file is not { } file || file.At < DateTimeOffset.Now.AddHours(-6))
         {
             using var body = new MemoryStream();
@@ -69,7 +69,7 @@ public static partial class TwitchProbe
             var check = await Probe.DownloadAsync(client, protocol, new HttpRequestMessage(HttpMethod.Get, file.File), options.VideoBytes, options, token).ConfigureAwait(false);
             if (check.Outcome != CheckOutcome.Ok || check.Detail?.StartsWith("HTTP 200", StringComparison.Ordinal) == true) return check;
             _file = null;
-            return check with { Outcome = CheckOutcome.Unsupported, Detail = "Скорость не измерена: файл не найден" };
+            return check with { Outcome = CheckOutcome.Unsupported, Detail = L.T("Скорость не измерена: файл не найден", "Speed not measured: file not found") };
         }
         finally
         {

@@ -79,11 +79,14 @@ public sealed class RaffertyCore : IAsyncDisposable
     private CancellationTokenSource? _networkDebounce;
     private bool _disposed;
 
+    /// <summary>The user switched the bypass off; nothing may switch it back on by itself.</summary>
+    private volatile bool _turnedOff;
+
     public RaffertyCore(AppPaths paths)
     {
         _paths = paths;
         Log = new AppLog(paths.Logs);
-        _settingsStore = new JsonStore<AppSettings>(paths.SettingsFile, () => new AppSettings());
+        _settingsStore = new JsonStore<AppSettings>(paths.SettingsFile, () => new AppSettings { Language = L.OfWindows() });
         _stateStore = new JsonStore<AppState>(paths.StateFile, () => new AppState());
         _installer = new RuntimeInstaller(paths);
         Library = TechniqueLibrary.LoadEmbedded();
@@ -123,6 +126,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     public async Task InitializeAsync()
     {
         _settings = _settingsStore.Load().Normalize();
+        L.Use(_settings.Language);
         if (_settings.ManualRecipe is not null) _settings = _settings with { ManualRecipe = Library.Repair(_settings.ManualRecipe) };
         _state = _stateStore.Load().Upgrade();
         _networkId = NetworkId.Current();
@@ -142,7 +146,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         _ = Updater.CleanUpAsync(_paths, Environment.ProcessPath!);
         _updateTimer.Change(TimeSpan.FromMinutes(1), UpdatePeriod);
 #endif
-        Log.Info($"Rafferty {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} готов. Приёмов: {Library.TlsTechniques.Count}.");
+        Log.Info(L.T($"Rafferty {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} готов. Приёмов: {Library.TlsTechniques.Count}.", $"Rafferty {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} is ready. Methods: {Library.TlsTechniques.Count}."));
     }
 
     public CoreSnapshot Snapshot() => new(
@@ -184,20 +188,21 @@ public sealed class RaffertyCore : IAsyncDisposable
     /// <summary>Turns the bypass on. On a network it has not seen, it tunes first.</summary>
     public async Task ConnectAsync()
     {
+        _turnedOff = false;
         await _operation.WaitAsync().ConfigureAwait(false);
         try
         {
             _networkId = NetworkId.Current();
             if (_settings.ManualRecipe is null && Memory()?.Recipe is null && _settings.AutoTuneOnNewNetwork)
             {
-                Notify("info", "Эта сеть ещё не проверялась — подбираю способ обхода.");
+                Notify("info", L.T("Эта сеть ещё не проверялась — подбираю способ обхода.", "This network is new to me, so I’m looking for a method that works."));
                 await TuneCoreAsync(TuneMode.Quick, TuneGroups.All, [], null).ConfigureAwait(false);
                 return;
             }
             await StartCoreAsync(Recipe()).ConfigureAwait(false);
-            if (_settings.ManualRecipe is null && Memory() is { Recheck.Length: > 0 } memory)
+            if (!_turnedOff && _settings.ManualRecipe is null && Memory() is { Recheck.Length: > 0 } memory)
             {
-                Notify("info", "После обновления один раз перепроверю YouTube. Это займёт около минуты.");
+                Notify("info", L.T("После обновления один раз перепроверю YouTube. Это займёт около минуты.", "After the update I’ll check YouTube once more. It takes about a minute."));
                 _state.Networks[_networkId] = memory with { Recheck = [] };
                 await TuneCoreAsync(TuneMode.Quick, memory.Recheck, [], null).ConfigureAwait(false);
             }
@@ -206,18 +211,23 @@ public sealed class RaffertyCore : IAsyncDisposable
         {
             _operation.Release();
         }
-        _ = CheckAfterStartAsync(ProbeTargets.All, autoRepair: _settings.ManualRecipe is null);
+        if (Engine.Status.State == EngineState.Running) _ = CheckAfterStartAsync(ProbeTargets.All, autoRepair: _settings.ManualRecipe is null);
     }
 
     public async Task DisconnectAsync()
     {
+        _turnedOff = true;
         _activityCts?.Cancel();
+        _checkQueue.Interrupt();
         await Engine.StopAsync().ConfigureAwait(false);
+        // "Works" was true of the bypass. Telegram has a way of its own, and its result still stands.
+        _lastReports = _lastReports?.Where(r => r.Id == ProbeTargets.Telegram.Id).ToArray() is { Length: > 0 } rest ? rest : null;
+        Publish();
     }
 
     public async Task<TuneResult> TuneAsync(TuneMode mode)
     {
-        if (_activity is not null) throw new InvalidOperationException("Rafferty уже занят: дождитесь окончания.");
+        if (_activity is not null) throw new InvalidOperationException(L.T("Rafferty уже занят: дождитесь окончания.", "Rafferty is busy. Wait until it finishes."));
         await _operation.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -238,9 +248,11 @@ public sealed class RaffertyCore : IAsyncDisposable
     /// </summary>
     private async Task<TuneResult> TuneCoreAsync(TuneMode mode, IReadOnlyList<string> groups, IReadOnlyCollection<string> avoidCurrent, IReadOnlyList<ProbeHost>? extraHosts)
     {
-        if (!WindowsSystem.IsAdministrator()) throw new UnauthorizedAccessException("Нужны права администратора: перезапустите Rafferty.");
+        if (!WindowsSystem.IsAdministrator()) throw new UnauthorizedAccessException(L.T("Нужны права администратора: перезапустите Rafferty.", "Administrator rights needed: restart Rafferty."));
         // Nothing can be learned next to another bypass: every alt would fail.
         if (Core.Engine.FindForeignEngines(_paths.Engine) is { Count: > 0 } foreign) throw new InvalidOperationException(Core.Engine.ForeignMessage(foreign));
+        var wasRunning = Engine.Status.State == EngineState.Running;
+        _turnedOff = false;
         using var cts = new CancellationTokenSource();
         _activityCts = cts;
         _activity = Activities.Tuning;
@@ -248,7 +260,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         Publish();
         try
         {
-            await _installer.VerifyEngineAsync(cts.Token).ConfigureAwait(false);
+            await _installer.VerifyEngineAsync().ConfigureAwait(false);
             await EnsureTimestampsAsync().ConfigureAwait(false);
             if (_settings.ManualRecipe is not null)
             {
@@ -267,7 +279,13 @@ public sealed class RaffertyCore : IAsyncDisposable
 
             if (result.Cancelled)
             {
-                if (Engine.Status.State != EngineState.Off) await Engine.StopAsync().ConfigureAwait(false);
+                // Stopping a search is not switching the bypass off: what worked before it works again.
+                if (wasRunning && !_turnedOff && !_disposed)
+                {
+                    await StartCoreAsync(current).ConfigureAwait(false);
+                    _ = CheckAfterStartAsync(groups.Select(ProbeTargets.ForGroup).ToArray(), autoRepair: false);
+                }
+                else if (Engine.Status.State != EngineState.Off) await Engine.StopAsync().ConfigureAwait(false);
                 return result;
             }
             if (result.AnyWorking)
@@ -276,20 +294,20 @@ public sealed class RaffertyCore : IAsyncDisposable
                 _ = CheckAfterStartAsync(groups.Count == TuneGroups.All.Count ? ProbeTargets.All : groups.Select(ProbeTargets.ForGroup).ToArray(), autoRepair: false);
                 var names = string.Join(", ", groups.Select(g => AutoTuner.GroupName(g)));
                 Notify(result.FullyWorking ? "success" : "warning", result.FullyWorking
-                    ? $"Готово: {names} — всё работает."
-                    : $"Нашёл лучший вариант, но открывается не всё: {Describe(result)}. Попробуйте «Диагностику».");
+                    ? L.T($"Готово: {names} — всё работает.", $"Done. Everything works: {names}.")
+                    : L.T($"Нашёл лучший вариант, но открывается не всё: {Describe(result)}. Попробуйте «Диагностику».", $"This is the best option found, but not everything opens: {Describe(result)}. Try Diagnostics."));
             }
             else if (groups.Count < TuneGroups.All.Count)
             {
                 // The other services were fine before and must stay that way.
                 await StartCoreAsync(current).ConfigureAwait(false);
                 _ = CheckAfterStartAsync(groups.Select(ProbeTargets.ForGroup).ToArray(), autoRepair: false);
-                Notify("error", $"{string.Join(", ", groups.Select(AutoTuner.GroupName))}: ни один альт не помог. Остальное работает как раньше.");
+                Notify("error", L.T($"{string.Join(", ", groups.Select(AutoTuner.GroupName))}: ни один альт не помог. Остальное работает как раньше.", $"{string.Join(", ", groups.Select(AutoTuner.GroupName))}: no alt helped. Everything else works as before."));
             }
             else
             {
                 await Engine.StopAsync().ConfigureAwait(false);
-                Notify("error", "Ни один способ не помог. Откройте «Диагностику» — там видно, что мешает.");
+                Notify("error", L.T("Ни один способ не помог. Откройте «Диагностику» — там видно, что мешает.", "No method helped. Open Diagnostics to see what is in the way."));
             }
             return result;
         }
@@ -302,7 +320,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     }
 
     private static string Describe(TuneResult result) => string.Join(", ", result.Best.Select(b =>
-        $"{AutoTuner.GroupName(b.Key)} — {(b.Value is null ? "не открывается" : b.Value.State == TuneStepState.Passed ? "работает" : b.Value.Mbps is { } mbps ? $"медленно, {mbps:0.0} Мбит/с" : $"{b.Value.Passed} из {b.Value.Checks}")}"));
+        $"{AutoTuner.GroupName(b.Key)} — {(b.Value is null ? L.T("не открывается", "won’t open") : b.Value.State == TuneStepState.Passed ? L.T("работает", "works") : b.Value.Mbps is { } mbps ? L.T($"медленно, {mbps:0.0} Мбит/с", $"slow, {mbps:0.0} Mbps") : L.T($"{b.Value.Passed} из {b.Value.Checks}", $"{b.Value.Passed} of {b.Value.Checks}"))}"));
 
     /// <summary>Checks every service, plus addresses typed by the user.</summary>
     /// <param name="playback">Also watch YouTube and its video servers for twenty seconds; used for the report.</param>
@@ -312,7 +330,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         var targets = ProbeTargets.All.Select(t => t.Id is VideoProbe.TargetId or "youtube" ? t with { Playback = playback } : t).ToList();
         var custom = (customHosts ?? []).Select(h => h.Trim()).Where(Core.Lists.IsDomain).Select(Core.Lists.NormalizeDomain)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(10).Select(h => new ProbeHost(h, 64 * 1024)).ToArray();
-        if (custom.Length > 0) targets.Add(new ProbeTarget("custom", "Свои сайты", custom, null));
+        if (custom.Length > 0) targets.Add(new ProbeTarget("custom", L.T("Свои сайты", "Your sites"), custom, null));
         return CheckTargetsAsync(targets, token);
     }
 
@@ -368,10 +386,10 @@ public sealed class RaffertyCore : IAsyncDisposable
                 var port = 0;
                 foreach (var candidate in ports.Distinct())
                     if (await Telegram.StartAsync(candidate, secret).ConfigureAwait(false)) { port = candidate; break; }
-                if (port == 0) throw new InvalidOperationException("Не удалось включить Telegram: все порты заняты. Перезагрузите компьютер и попробуйте снова.");
+                if (port == 0) throw new InvalidOperationException(L.T("Не удалось включить Telegram: все порты заняты. Перезагрузите компьютер и попробуйте снова.", "Couldn’t turn Telegram on: every port is in use. Restart the computer and try again."));
                 _settings = _settings with { Telegram = true, TelegramPort = port, TelegramSecret = secret };
                 await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
-                Log.Info($"Telegram: прокси включён, порт {port}.");
+                Log.Info(L.T($"Telegram: прокси включён, порт {port}.", $"Telegram: the proxy is on, port {port}."));
                 Publish();
             }
         }
@@ -392,7 +410,7 @@ public sealed class RaffertyCore : IAsyncDisposable
             _settings = _settings with { Telegram = false };
             await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
             await Telegram.StopAsync().ConfigureAwait(false);
-            Log.Info("Telegram: прокси выключен.");
+            Log.Info(L.T("Telegram: прокси выключен.", "Telegram: the proxy is off."));
             Publish();
         }
         finally
@@ -408,32 +426,56 @@ public sealed class RaffertyCore : IAsyncDisposable
         _lastReports = MergeReports(_lastReports, [report]);
         Publish();
         if (report.Health == ServiceHealth.Blocked)
-            return new("error", "Провайдер закрыл все адреса Telegram, которые знает Rafferty. Альты тут не помогают. Попробуйте позже: блокировки часто идут волнами. Если не пройдёт, поможет только VPN.");
+            return new("error", L.T("Провайдер закрыл все адреса Telegram, которые знает Rafferty. Альты тут не помогают. Попробуйте позже: блокировки часто идут волнами. Если не пройдёт, поможет только VPN.", "Your provider has blocked every Telegram address Rafferty knows. Alts can’t help here. Try again later: blocks often come in waves. If it doesn’t pass, only a VPN will help."));
         var closed = report.Hosts.Count(h => !h.Ok);
-        var partly = closed > 0 ? $" Но {closed} из {report.Hosts.Count} дата-центров не отвечают: часть фото и видео может не грузиться." : "";
+        var partly = closed > 0 ? L.T($" Но {closed} из {report.Hosts.Count} дата-центров не отвечают: часть фото и видео может не грузиться.", $" However, {closed} of {report.Hosts.Count} data centers are not responding, so some photos and videos may not load.") : "";
         if (!_settings.Telegram || !Telegram.Status.Listening)
-            return new("info", $"Серверы Telegram доступны через Rafferty.{partly} Нажмите «Подключить» у Telegram на главной.");
+            return new("info", L.T($"Серверы Telegram доступны через Rafferty.{partly} Нажмите «Подключить» у Telegram на главной.", $"Telegram’s servers can be reached through Rafferty.{partly} Press “Connect” next to Telegram on the Home page."));
         return Telegram.Status.Clients > 0
-            ? new(closed > 0 ? "warning" : "success", $"Telegram подключён через Rafferty.{partly}")
-            : new("info", $"Серверы Telegram доступны, но само приложение не подключено.{partly} Нажмите «Подключить» у Telegram на главной и согласитесь в Telegram.");
+            ? new(closed > 0 ? "warning" : "success", L.T($"Telegram подключён через Rafferty.{partly}", $"Telegram is connected through Rafferty.{partly}"))
+            : new("info", L.T($"Серверы Telegram доступны, но само приложение не подключено.{partly} Нажмите «Подключить» у Telegram на главной и согласитесь в Telegram.", $"Telegram’s servers can be reached, but the app itself is not connected.{partly} Press “Connect” next to Telegram on the Home page and agree in Telegram."));
     }
 
     public async Task SaveSettingsAsync(AppSettings settings)
     {
         var previous = _settings;
         // Telegram is switched only by its own buttons; a page that was open before must not undo that.
-        settings = settings with { Telegram = previous.Telegram, TelegramPort = previous.TelegramPort, TelegramSecret = previous.TelegramSecret };
+        settings = settings with { Language = L.Known(settings.Language) ?? previous.Language, Telegram = previous.Telegram, TelegramPort = previous.TelegramPort, TelegramSecret = previous.TelegramSecret };
         _settings = settings.Normalize() with { ManualRecipe = settings.ManualRecipe is null ? null : Library.Repair(settings.ManualRecipe) };
         await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
+        // The page sends all settings at once, so it has to know these before the next switch is pressed.
+        if (L.Code == _settings.Language) Publish();
+
+        if (L.Code != _settings.Language)
+        {
+            L.Use(_settings.Language);
+            Updater.ForgetMessage();
+            // Results of the last check are worded in the old language.
+            if (_lastReports is not null && _activity is null) _ = CheckAfterStartAsync(_lastReports.Select(r => ProbeTargets.All.FirstOrDefault(t => t.Id == r.Id)).OfType<ProbeTarget>().ToArray(), autoRepair: false);
+            Publish();
+        }
 
         if (previous.StartWithWindows != _settings.StartWithWindows)
-            await Autostart.SetAsync(_settings.StartWithWindows, Environment.ProcessPath!).ConfigureAwait(false);
+        {
+            try
+            {
+                await Autostart.SetAsync(_settings.StartWithWindows, Environment.ProcessPath!).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                // The switch must not show what Windows has refused.
+                _settings = _settings with { StartWithWindows = previous.StartWithWindows };
+                await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
+                Publish();
+                throw;
+            }
+        }
 
         var engineChanged = previous.GameFilter != _settings.GameFilter || previous.GameTcpPorts != _settings.GameTcpPorts
             || previous.GameUdpPorts != _settings.GameUdpPorts || previous.IpSet != _settings.IpSet || previous.YoutubeWs != _settings.YoutubeWs
             || previous.ReviveVideo != _settings.ReviveVideo || previous.ManualRecipe != _settings.ManualRecipe;
         if (previous.IpSet != _settings.IpSet) await _installer.ApplyAsync(_settings).ConfigureAwait(false);
-        if (engineChanged) await RestartIfRunningAsync("Настройки применены.").ConfigureAwait(false);
+        if (engineChanged) await RestartIfRunningAsync(L.T("Настройки применены.", "Settings applied.")).ConfigureAwait(false);
         Publish();
     }
 
@@ -443,7 +485,7 @@ public sealed class RaffertyCore : IAsyncDisposable
     public async Task<ListInfo> SaveListAsync(string id, string content)
     {
         var info = await Lists.SaveAsync(id, content).ConfigureAwait(false);
-        await RestartIfRunningAsync("Список сохранён.").ConfigureAwait(false);
+        await RestartIfRunningAsync(L.T("Список сохранён.", "List saved.")).ConfigureAwait(false);
         return info;
     }
 
@@ -467,9 +509,9 @@ public sealed class RaffertyCore : IAsyncDisposable
     /// </summary>
     public async Task<RepairResult> RepairAsync(string issue, string? value)
     {
-        if (_activity is not null) throw new InvalidOperationException("Rafferty уже занят: дождитесь окончания.");
+        if (_activity is not null) throw new InvalidOperationException(L.T("Rafferty уже занят: дождитесь окончания.", "Rafferty is busy. Wait until it finishes."));
         if (issue == "telegram") return await RepairTelegramAsync().ConfigureAwait(false);
-        if (!WindowsSystem.IsAdministrator()) return new("error", "Сначала перезапустите Rafferty с правами администратора — без них обход не работает.");
+        if (!WindowsSystem.IsAdministrator()) return new("error", L.T("Сначала перезапустите Rafferty с правами администратора — без них обход не работает.", "Restart Rafferty as administrator first: the bypass doesn’t work without those rights."));
         await _operation.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -488,7 +530,7 @@ public sealed class RaffertyCore : IAsyncDisposable
                         var explained = ExplainYoutube(await TuneCoreAsync(TuneMode.Quick, both, failing.Length > 0 ? failing : both, null).ConfigureAwait(false));
                         if (explained.Kind != "stalls") return explained;
                         await ApplyRecipeAsync(Recipe() with { YoutubeQuic = "quic-heavy" }).ConfigureAwait(false);
-                        return new("info", "Видео начинается, но дальше часть серверов YouTube перестаёт отвечать. Включил для видео ещё и QUIC — проверить его сам Rafferty не может. Полностью закройте браузер, откройте видео и посмотрите хотя бы минуту.", AskFeedback: true);
+                        return new("info", L.T("Видео начинается, но дальше часть серверов YouTube перестаёт отвечать. Включил для видео ещё и QUIC — проверить его сам Rafferty не может. Полностью закройте браузер, откройте видео и посмотрите хотя бы минуту.", "Videos start, but then some YouTube servers stop replying. I’ve turned on QUIC for video as well, which Rafferty can’t test by itself. Close your browser completely, open a video and watch for at least a minute."), AskFeedback: true);
                     }
                     var group = issue switch { "voice" => TuneGroups.Voice, "twitch" => TuneGroups.Twitch, _ => TuneGroups.Sites };
                     return Explain(await TuneCoreAsync(TuneMode.Quick, [group], [group], null).ConfigureAwait(false), group);
@@ -500,34 +542,34 @@ public sealed class RaffertyCore : IAsyncDisposable
                         _settings = _settings with { GameFilter = GameFilterMode.All };
                         await _settingsStore.SaveAsync(_settings).ConfigureAwait(false);
                         await ApplyRecipeAsync(Recipe()).ConfigureAwait(false);
-                        return new("info", "Включил режим для игр. Перезапустите игру и проверьте.", AskFeedback: true);
+                        return new("info", L.T("Включил режим для игр. Перезапустите игру и проверьте.", "Game mode is on. Restart the game and try again."), AskFeedback: true);
                     }
                     var next = Next(Library.GameUdpTechniques, Recipe().GameUdp);
                     await ApplyRecipeAsync(Recipe() with { GameUdp = next.Id }).ConfigureAwait(false);
-                    return new("info", "Включил другой способ для игр. Перезапустите игру и проверьте.", AskFeedback: true);
+                    return new("info", L.T("Включил другой способ для игр. Перезапустите игру и проверьте.", "I’ve switched to another method for games. Restart the game and try again."), AskFeedback: true);
                 }
                 case "site":
                 {
                     var domain = Core.Lists.NormalizeDomain(value ?? "");
-                    if (!Core.Lists.IsDomain(domain)) return new("error", "Введите адрес сайта, например example.com.");
+                    if (!Core.Lists.IsDomain(domain)) return new("error", L.T("Введите адрес сайта, например example.com.", "Enter a site address, for example example.com."));
                     await Lists.AddAsync(Core.Lists.MySites, domain).ConfigureAwait(false);
                     await ApplyRecipeAsync(Recipe()).ConfigureAwait(false);
                     var host = new ProbeHost(domain, 64 * 1024);
                     var report = await _probe.RunAsync([new ProbeTarget("custom", domain, [host], null)]).ConfigureAwait(false);
-                    if (report[0].Health == ServiceHealth.Working) return new("success", $"{domain} теперь открывается.");
+                    if (report[0].Health == ServiceHealth.Working) return new("success", L.T($"{domain} теперь открывается.", $"{domain} opens now."));
                     var result = await TuneCoreAsync(TuneMode.Quick, [TuneGroups.Sites], [], [host]).ConfigureAwait(false);
                     return result.Best.GetValueOrDefault(TuneGroups.Sites)?.State == TuneStepState.Passed
-                        ? new("success", $"Подобрал способ, с которым {domain} открывается.")
-                        : new("warning", $"{domain} добавлен в «Мои сайты», но открыть его не удалось. Возможно, он не работает сам по себе или заблокирован по адресу, а не по имени.");
+                        ? new("success", L.T($"Подобрал способ, с которым {domain} открывается.", $"Found a method that opens {domain}."))
+                        : new("warning", L.T($"{domain} добавлен в «Мои сайты», но открыть его не удалось. Возможно, он не работает сам по себе или заблокирован по адресу, а не по имени.", $"{domain} is now in “My sites”, but it still won’t open. The site itself may be down, or it may be blocked by address rather than by name."));
                 }
                 case "exclude":
                 {
                     var domain = Core.Lists.NormalizeDomain(value ?? "");
-                    if (!Core.Lists.IsDomain(domain)) return new("error", "Введите адрес сайта, например bank.ru.");
+                    if (!Core.Lists.IsDomain(domain)) return new("error", L.T("Введите адрес сайта, например bank.ru.", "Enter a site address, for example mybank.com."));
                     await Lists.AddAsync(Core.Lists.MyExclude, domain).ConfigureAwait(false);
                     await Lists.RemoveAsync(Core.Lists.MySites, domain).ConfigureAwait(false);
                     if (Engine.Status.State == EngineState.Running) await StartCoreAsync(Recipe()).ConfigureAwait(false);
-                    return new("success", $"Rafferty больше не трогает {domain}. Обновите страницу.");
+                    return new("success", L.T($"Rafferty больше не трогает {domain}. Обновите страницу.", $"Rafferty now leaves {domain} alone. Refresh the page."));
                 }
                 case "everything":
                 {
@@ -539,15 +581,15 @@ public sealed class RaffertyCore : IAsyncDisposable
                         catch (Exception ex) { Log.Warning($"{check.Title}: {ex.Message}"); }
                     }
                     var result = await TuneCoreAsync(TuneMode.Quick, TuneGroups.All, [], null).ConfigureAwait(false);
-                    var prefix = fixedCount > 0 ? $"Исправлено проблем в системе: {fixedCount}. " : "";
+                    var prefix = fixedCount > 0 ? L.T($"Исправлено проблем в системе: {fixedCount}. ", $"System problems fixed: {fixedCount}. ") : "";
                     return result.FullyWorking
-                        ? new("success", prefix + "YouTube, Discord и Twitch открываются.")
+                        ? new("success", prefix + L.T("YouTube, Discord и Twitch открываются.", "YouTube, Discord and Twitch open."))
                         : result.AnyWorking
-                            ? new("warning", prefix + $"Открывается не всё: {Describe(result)}. Сохраните отчёт и отправьте его разработчику.")
-                            : new("error", prefix + "Ни один способ не помог. Сохраните отчёт и отправьте его разработчику.");
+                            ? new("warning", prefix + L.T($"Открывается не всё: {Describe(result)}. Сохраните отчёт и отправьте его разработчику.", $"Not everything opens: {Describe(result)}. Save a report and send it to the developer."))
+                            : new("error", prefix + L.T("Ни один способ не помог. Сохраните отчёт и отправьте его разработчику.", "No method helped. Save a report and send it to the developer."));
                 }
                 default:
-                    throw new ArgumentException($"Неизвестная проблема: {issue}");
+                    throw new ArgumentException(L.T($"Неизвестная проблема: {issue}", $"Unknown issue: {issue}"));
             }
         }
         finally
@@ -558,50 +600,50 @@ public sealed class RaffertyCore : IAsyncDisposable
 
     private RepairResult ExplainYoutube(TuneResult result)
     {
-        if (result.Cancelled) return new("info", "Подбор остановлен.");
+        if (result.Cancelled) return new("info", L.T("Подбор остановлен.", "Search stopped."));
         var site = result.Best.GetValueOrDefault(TuneGroups.Youtube);
         var video = result.Best.GetValueOrDefault(TuneGroups.Video);
         if (site?.State == TuneStepState.Passed && video?.State == TuneStepState.Passed)
-            return new("success", $"YouTube открывается, видео загружается{(video.Mbps is { } fast ? $" со скоростью {fast:0} Мбит/с" : "")}. Перезапустите браузер: он может держать старые соединения.");
+            return new("success", L.T($"YouTube открывается, видео загружается{(video.Mbps is { } fast ? $" со скоростью {fast:0} Мбит/с" : "")}. Перезапустите браузер: он может держать старые соединения.", $"YouTube opens and video loads{(video.Mbps is { } speed ? $" at {speed:0} Mbps" : "")}. Restart your browser: it may be holding on to old connections."));
         if (video is null)
-            return new("error", "Видео YouTube не загружается ни с одним альтом. Сохраните отчёт в «Диагностике» и отправьте его разработчику.");
+            return new("error", L.T("Видео YouTube не загружается ни с одним альтом. Сохраните отчёт в «Диагностике» и отправьте его разработчику.", "YouTube video won’t load with any alt. Save a report in Diagnostics and send it to the developer."));
         // Every fast alt starts the video and then loses it: what is left is the other protocol, which can only be judged by eye.
         if (video.State != TuneStepState.Passed && video.Mbps >= VideoProbe.MinMbps && Recipe().YoutubeQuic == TechniqueLibrary.QuicOff)
-            return new("stalls", "Видео начинается, но дальше часть серверов перестаёт отвечать.");
+            return new("stalls", L.T("Видео начинается, но дальше часть серверов перестаёт отвечать.", "Videos start, but then some servers stop replying."));
         if (video.State != TuneStepState.Passed && video.Mbps is < VideoProbe.MinMbps and var slow)
-            return new("warning", $"Видео загружается медленно: {slow:0.0} Мбит/с. Это самый быстрый из проверенных альтов — {Library.Tls(video.TechniqueId).Name}.");
-        return new("warning", $"YouTube открывается частично: {Describe(result)}. Это лучший вариант на вашей сети.");
+            return new("warning", L.T($"Видео загружается медленно: {slow:0.0} Мбит/с. Это самый быстрый из проверенных альтов — {Library.Tls(video.TechniqueId).Name}.", $"Video loads slowly: {slow:0.0} Mbps. {Library.Tls(video.TechniqueId).Name} is the fastest of the alts tested."));
+        return new("warning", L.T($"YouTube открывается частично: {Describe(result)}. Это лучший вариант на вашей сети.", $"YouTube partly opens: {Describe(result)}. This is the best option on your network."));
     }
 
     private RepairResult Explain(TuneResult result, string group)
     {
         var best = result.Best.GetValueOrDefault(group);
         var name = AutoTuner.GroupName(group);
-        if (result.Cancelled) return new("info", "Подбор остановлен.");
+        if (result.Cancelled) return new("info", L.T("Подбор остановлен.", "Search stopped."));
         if (group == TuneGroups.Voice)
             return best?.State switch
             {
-                TuneStepState.Passed => new("success", $"Включил {Library.Voice(best.TechniqueId).Name}: голосовые серверы Discord отвечают. Перезайдите в голосовой канал."),
-                TuneStepState.Partial => new("warning", $"Включил {Library.Voice(best.TechniqueId).Name}: отвечают не все голосовые серверы ({best.Passed} из {best.Checks}). Перезайдите в голосовой канал и проверьте."),
-                _ => new("error", "Голосовые серверы Discord не отвечают ни с одним альтом. Возможно, провайдер закрыл их по адресу — тогда поможет только VPN.")
+                TuneStepState.Passed => new("success", L.T($"Включил {Library.Voice(best.TechniqueId).Name}: голосовые серверы Discord отвечают. Перезайдите в голосовой канал.", $"{Library.Voice(best.TechniqueId).Name} is on and Discord’s voice servers reply. Rejoin the voice channel.")),
+                TuneStepState.Partial => new("warning", L.T($"Включил {Library.Voice(best.TechniqueId).Name}: отвечают не все голосовые серверы ({best.Passed} из {best.Checks}). Перезайдите в голосовой канал и проверьте.", $"{Library.Voice(best.TechniqueId).Name} is on, but not every voice server replies ({best.Passed} of {best.Checks}). Rejoin the voice channel and check.")),
+                _ => new("error", L.T("Голосовые серверы Discord не отвечают ни с одним альтом. Возможно, провайдер закрыл их по адресу — тогда поможет только VPN.", "Discord’s voice servers don’t reply with any alt. Your provider may have blocked them by address, and then only a VPN will help."))
             };
         if (group == TuneGroups.Twitch)
         {
             if (best?.State == TuneStepState.Passed)
                 return new("success", best.TechniqueId == TechniqueLibrary.AsIs
-                    ? "Серверы Twitch отвечают и без обхода, поэтому Rafferty его не трогает. Обновите страницу стрима. Если не поможет, переключите альт у Twitch стрелкой."
-                    : $"Включил {Library.Tls(best.TechniqueId).Name}: серверы стримов Twitch отвечают. Обновите страницу стрима.");
+                    ? L.T("Серверы Twitch отвечают и без обхода, поэтому Rafferty его не трогает. Обновите страницу стрима. Если не поможет, переключите альт у Twitch стрелкой.", "Twitch’s servers reply without a bypass, so Rafferty leaves it alone. Refresh the stream page. If that doesn’t help, switch the Twitch alt with the arrow.")
+                    : L.T($"Включил {Library.Tls(best.TechniqueId).Name}: серверы стримов Twitch отвечают. Обновите страницу стрима.", $"{Library.Tls(best.TechniqueId).Name} is on and Twitch’s stream servers reply. Refresh the stream page."));
             if (result.Rounds.Count > 0 && result.Rounds[^1].Groups.All(g => g.Closed))
-                return new("error", "Провайдер закрыл часть серверов Twitch по адресу. Альты тут не помогают: поможет только VPN. Иногда такие сбои проходят сами за несколько часов.");
+                return new("error", L.T("Провайдер закрыл часть серверов Twitch по адресу. Альты тут не помогают: поможет только VPN. Иногда такие сбои проходят сами за несколько часов.", "Your provider has blocked some Twitch servers by address. Alts can’t help here, only a VPN can. Sometimes this clears up by itself within a few hours."));
             return best is null
-                ? new("error", "Twitch не открывается ни с одним альтом. Сохраните отчёт в «Диагностике» и отправьте его разработчику.")
-                : new("warning", $"Включил {Library.Tls(best.TechniqueId).Name}: Twitch работает не полностью ({best.Passed} из {best.Checks}). Это лучший вариант на вашей сети.");
+                ? new("error", L.T("Twitch не открывается ни с одним альтом. Сохраните отчёт в «Диагностике» и отправьте его разработчику.", "Twitch won’t open with any alt. Save a report in Diagnostics and send it to the developer."))
+                : new("warning", L.T($"Включил {Library.Tls(best.TechniqueId).Name}: Twitch работает не полностью ({best.Passed} из {best.Checks}). Это лучший вариант на вашей сети.", $"{Library.Tls(best.TechniqueId).Name} is on, but Twitch only partly works ({best.Passed} of {best.Checks}). This is the best option on your network."));
         }
         return best?.State switch
         {
-            TuneStepState.Passed => new("success", $"Подобрал {Library.ForGroup(group, best.TechniqueId).Name}: {name} открывается. Обновите страницу."),
-            TuneStepState.Partial => new("warning", $"{name} открывается частично ({best.Passed} из {best.Checks}). Это лучший вариант на вашей сети."),
-            _ => new("error", $"{name} не удалось открыть ни одним способом. Откройте «Диагностику».")
+            TuneStepState.Passed => new("success", L.T($"Подобрал {Library.ForGroup(group, best.TechniqueId).Name}: {name} открывается. Обновите страницу.", $"Found {Library.ForGroup(group, best.TechniqueId).Name}, which works for {name}. Refresh the page.")),
+            TuneStepState.Partial => new("warning", L.T($"{name} открывается частично ({best.Passed} из {best.Checks}). Это лучший вариант на вашей сети.", $"{name}: partly working ({best.Passed} of {best.Checks}). This is the best option on your network.")),
+            _ => new("error", L.T($"{name} не удалось открыть ни одним способом. Откройте «Диагностику».", $"{name}: no method worked. Open Diagnostics."))
         };
     }
 
@@ -618,8 +660,8 @@ public sealed class RaffertyCore : IAsyncDisposable
     /// </summary>
     public async Task StepTechniqueAsync(string group, int delta)
     {
-        if (_activity is not null) throw new InvalidOperationException("Rafferty уже занят: дождитесь окончания.");
-        if (!TuneGroups.All.Contains(group)) throw new ArgumentException($"Неизвестная группа: {group}");
+        if (_activity is not null) throw new InvalidOperationException(L.T("Rafferty уже занят: дождитесь окончания.", "Rafferty is busy. Wait until it finishes."));
+        if (!TuneGroups.All.Contains(group)) throw new ArgumentException(L.T($"Неизвестная группа: {group}", $"Unknown group: {group}"));
         bool running;
         await _operation.WaitAsync().ConfigureAwait(false);
         try
@@ -631,7 +673,7 @@ public sealed class RaffertyCore : IAsyncDisposable
             running = Engine.Status.State == EngineState.Running;
             if (running) _checkQueue.Interrupt();
             await RememberRecipeAsync(recipe).ConfigureAwait(false);
-            Log.Info($"{AutoTuner.GroupName(group)}: включён {next.Name}.");
+            Log.Info(L.T($"{AutoTuner.GroupName(group)}: включён {next.Name}.", $"{AutoTuner.GroupName(group)}: {next.Name} is on."));
             if (running) await StartCoreAsync(recipe).ConfigureAwait(false);
         }
         finally
@@ -646,8 +688,8 @@ public sealed class RaffertyCore : IAsyncDisposable
     /// <summary>Starts every technique once to prove the engine accepts it. Professional settings use this after updates.</summary>
     public async Task<IReadOnlyList<SelfTestResult>> SelfTestAsync()
     {
-        if (_activity is not null) throw new InvalidOperationException("Rafferty уже занят: дождитесь окончания.");
-        if (!WindowsSystem.IsAdministrator()) throw new UnauthorizedAccessException("Нужны права администратора: перезапустите Rafferty.");
+        if (_activity is not null) throw new InvalidOperationException(L.T("Rafferty уже занят: дождитесь окончания.", "Rafferty is busy. Wait until it finishes."));
+        if (!WindowsSystem.IsAdministrator()) throw new UnauthorizedAccessException(L.T("Нужны права администратора: перезапустите Rafferty.", "Administrator rights needed: restart Rafferty."));
         await _operation.WaitAsync().ConfigureAwait(false);
         using var cts = new CancellationTokenSource();
         _activityCts = cts;
@@ -696,12 +738,12 @@ public sealed class RaffertyCore : IAsyncDisposable
                 if (wasRunning) await StartCoreAsync(Recipe()).ConfigureAwait(false);
                 else await Engine.StopAsync().ConfigureAwait(false);
             }
-            catch (Exception ex) { Log.Warning($"После самопроверки: {ex.Message}"); }
+            catch (Exception ex) { Log.Warning(L.T($"После самопроверки: {ex.Message}", $"After the self-test: {ex.Message}")); }
             _operation.Release();
             Publish();
         }
         var failed = results.Count(r => !r.Ok);
-        Notify(failed == 0 ? "success" : "error", failed == 0 ? $"Самопроверка: все {results.Count} наборов приёмов запускаются." : $"Самопроверка: не запустилось {failed} из {results.Count}. Подробности в журнале.");
+        Notify(failed == 0 ? "success" : "error", failed == 0 ? L.T($"Самопроверка: все {results.Count} наборов приёмов запускаются.", $"Self-test: all {results.Count} sets of methods start.") : L.T($"Самопроверка: не запустилось {failed} из {results.Count}. Подробности в журнале.", $"Self-test: {failed} of {results.Count} did not start. See the log for details."));
         return results;
     }
 
@@ -709,44 +751,44 @@ public sealed class RaffertyCore : IAsyncDisposable
     public async Task<string> SaveReportAsync()
     {
         var text = new StringBuilder();
-        text.AppendLine($"Отчёт Rafferty {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} — {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-        text.AppendLine($"Windows: {Environment.OSVersion.VersionString}, права администратора: {(WindowsSystem.IsAdministrator() ? "да" : "нет")}");
-        text.AppendLine($"Сеть: {_networkId}, движок: {Engine.Status.State}{(Engine.Status.Error is { } error ? $" ({error})" : "")}{(Engine.ProcessorTime is { } used && Engine.Status.Since is { } since ? $", работает {(DateTimeOffset.Now - since).TotalMinutes:0} мин, занял процессор на {used.TotalSeconds:0.0} с" : "")}");
+        text.AppendLine(L.T($"Отчёт Rafferty {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} — {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}", $"Rafferty report {typeof(RaffertyCore).Assembly.GetName().Version?.ToString(3)} — {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}"));
+        text.AppendLine(L.T($"Windows: {Environment.OSVersion.VersionString}, права администратора: {(WindowsSystem.IsAdministrator() ? "да" : "нет")}", $"Windows: {Environment.OSVersion.VersionString}, administrator rights: {(WindowsSystem.IsAdministrator() ? "yes" : "no")}"));
+        text.AppendLine(L.T("Сеть", "Network") + $": {_networkId}, " + L.T("движок", "engine") + $": {Engine.Status.State}{(Engine.Status.Error is { } error ? $" ({error})" : "")}{(Engine.ProcessorTime is { } used && Engine.Status.Since is { } since ? L.T($", работает {(DateTimeOffset.Now - since).TotalMinutes:0} мин, занял процессор на {used.TotalSeconds:0.0} с", $", running for {(DateTimeOffset.Now - since).TotalMinutes:0} min, used {used.TotalSeconds:0.0} s of processor time") : "")}");
         var recipe = Recipe();
-        text.AppendLine($"Способы ({(_settings.ManualRecipe is null ? "автоматически" : "вручную")}): YouTube — {Library.Tls(recipe.Youtube).Name}, видео — {Library.Tls(recipe.Video).Name}, QUIC YouTube — {Library.Quic(recipe.YoutubeQuic).Name}, Twitch — {Library.Tls(recipe.Twitch).Name}, сайты — {Library.Tls(recipe.Sites).Name}, QUIC — {Library.Quic(recipe.Quic).Name}, голос — {Library.Voice(recipe.Voice).Name}, игры — {Library.GameUdp(recipe.GameUdp).Name}");
-        text.AppendLine($"Настройки: игры {_settings.GameFilter}, подсети {_settings.IpSet}, окно TCP для видео {_settings.YoutubeWs}, оживление видео {_settings.ReviveVideo}, сторож {_settings.Watchdog}");
-        text.AppendLine($"Telegram: {(_settings.Telegram ? $"прокси {(Telegram.Status.Listening ? "включён" : "не запустился")}, {(Telegram.Status.Clients > 0 ? "приложение подключено" : "приложение не подключено")}" : "выключен")}");
+        text.AppendLine($"{L.T("Способы", "Methods")} ({(_settings.ManualRecipe is null ? L.T("автоматически", "automatic") : L.T("вручную", "by hand"))}): YouTube — {Library.Tls(recipe.Youtube).Name}, {L.T("видео", "video")} — {Library.Tls(recipe.Video).Name}, QUIC YouTube — {Library.Quic(recipe.YoutubeQuic).Name}, Twitch — {Library.Tls(recipe.Twitch).Name}, {L.T("сайты", "sites")} — {Library.Tls(recipe.Sites).Name}, QUIC — {Library.Quic(recipe.Quic).Name}, {L.T("голос", "voice")} — {Library.Voice(recipe.Voice).Name}, {L.T("игры", "games")} — {Library.GameUdp(recipe.GameUdp).Name}");
+        text.AppendLine(L.T($"Настройки: игры {_settings.GameFilter}, подсети {_settings.IpSet}, окно TCP для видео {_settings.YoutubeWs}, оживление видео {_settings.ReviveVideo}, сторож {_settings.Watchdog}", $"Settings: games {_settings.GameFilter}, subnets {_settings.IpSet}, TCP window for video {_settings.YoutubeWs}, video revival {_settings.ReviveVideo}, watchdog {_settings.Watchdog}"));
+        text.AppendLine(L.T($"Telegram: {(_settings.Telegram ? $"прокси {(Telegram.Status.Listening ? "включён" : "не запустился")}, {(Telegram.Status.Clients > 0 ? "приложение подключено" : "приложение не подключено")}" : "выключен")}", $"Telegram: {(_settings.Telegram ? $"proxy {(Telegram.Status.Listening ? "on" : "did not start")}, {(Telegram.Status.Clients > 0 ? "app connected" : "app not connected")}" : "off")}"));
         text.AppendLine();
-        text.AppendLine("Проверка сайтов:");
+        text.AppendLine(L.T("Проверка сайтов:", "Site check:"));
         foreach (var report in await RunChecksAsync(playback: true).ConfigureAwait(false))
         {
             text.AppendLine($"  {report.Name}: {report.Health}");
             foreach (var host in report.Hosts)
-                text.AppendLine($"    {host.Host}: {string.Join("; ", host.Checks.Select(c => $"{c.Protocol} {c.Outcome}{(c.LatencyMs is { } ms ? $" {ms:0} мс" : "")} {c.Detail}"))}");
+                text.AppendLine($"    {host.Host}: {string.Join("; ", host.Checks.Select(c => $"{c.Protocol} {c.Outcome}{(c.LatencyMs is { } ms ? L.T($" {ms:0} мс", $" {ms:0} ms") : "")} {c.Detail}"))}");
         }
         text.AppendLine();
-        text.AppendLine("Система:");
+        text.AppendLine(L.T("Система:", "System:"));
         foreach (var check in await Checks.RunAsync().ConfigureAwait(false))
             text.AppendLine($"  {check.Title}: {check.Severity} — {check.Detail}");
         var memory = Memory();
         if (memory is not null)
         {
             text.AppendLine();
-            text.AppendLine($"Результаты подбора ({memory.TunedAt:yyyy-MM-dd HH:mm}):");
+            text.AppendLine(L.T($"Результаты подбора ({memory.TunedAt:yyyy-MM-dd HH:mm}):", $"Tuning results ({memory.TunedAt:yyyy-MM-dd HH:mm}):"));
             foreach (var (group, verdicts) in memory.Verdicts)
                 foreach (var (id, verdict) in verdicts.OrderByDescending(v => v.Value.Ratio))
-                    text.AppendLine($"  {AutoTuner.GroupName(group)} · {Library.Candidates(group).FirstOrDefault(t => t.Id == id)?.Name ?? id}: {verdict.Passed}/{verdict.Total}{(verdict.Mbps is { } mbps ? $", {mbps:0.0} Мбит/с" : "")}{(verdict.Problem is null ? "" : $" — {verdict.Problem}")}");
+                    text.AppendLine($"  {AutoTuner.GroupName(group)} · {Library.Candidates(group).FirstOrDefault(t => t.Id == id)?.Name ?? id}: {verdict.Passed}/{verdict.Total}{(verdict.Mbps is { } mbps ? L.T($", {mbps:0.0} Мбит/с", $", {mbps:0.0} Mbps") : "")}{(verdict.Problem is null ? "" : $" — {verdict.Problem}")}");
         }
         text.AppendLine();
-        text.AppendLine("Журнал:");
+        text.AppendLine(L.T("Журнал:", "Log:"));
         foreach (var line in Log.Snapshot().Where(l => l.Level != LogLevel.Engine || !Engine.IsRoutine(l.Text)).TakeLast(400))
             text.AppendLine($"  {line.Time:HH:mm:ss} [{line.Level}] {line.Text}");
 
         var folder = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = _paths.Root;
-        var path = Path.Combine(folder, $"Rafferty-отчёт-{DateTime.Now:yyyyMMdd-HHmm}.txt");
+        var path = Path.Combine(folder, L.T($"Rafferty-отчёт-{DateTime.Now:yyyyMMdd-HHmm}.txt", $"Rafferty-report-{DateTime.Now:yyyyMMdd-HHmm}.txt"));
         await File.WriteAllTextAsync(path, text.ToString(), Encoding.UTF8).ConfigureAwait(false);
-        Log.Info($"Отчёт сохранён: {path}");
+        Log.Info(L.T($"Отчёт сохранён: {path}", $"Report saved: {path}"));
         return path;
     }
 
@@ -777,12 +819,12 @@ public sealed class RaffertyCore : IAsyncDisposable
         try
         {
             if (await SystemChecks.EnableTimestampsAsync().ConfigureAwait(false))
-                Log.Info("Включены метки времени TCP в Windows: без них часть альтов не работает.");
+                Log.Info(L.T("Включены метки времени TCP в Windows: без них часть альтов не работает.", "TCP timestamps are now on in Windows: some alts don’t work without them."));
             _timestampsReady = true;
         }
         catch (Exception ex)
         {
-            Log.Warning($"Метки времени TCP: {ex.Message}");
+            Log.Warning(L.T($"Метки времени TCP: {ex.Message}", $"TCP timestamps: {ex.Message}"));
         }
     }
 
@@ -800,6 +842,8 @@ public sealed class RaffertyCore : IAsyncDisposable
         await _operation.WaitAsync().ConfigureAwait(false);
         try
         {
+            // It may have been switched off while this waited.
+            if (_turnedOff || Engine.Status.State != EngineState.Running) return;
             await StartCoreAsync(Recipe()).ConfigureAwait(false);
         }
         finally
@@ -844,7 +888,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Log.Warning($"Проверка после запуска: {ex.Message}");
+            Log.Warning(L.T($"Проверка после запуска: {ex.Message}", $"Check after start: {ex.Message}"));
         }
     }
 
@@ -853,7 +897,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         if (_disposed || !_settings.AutoUpdate || Updater.Info.State is UpdateState.Ready) return;
         await Updater.CheckAsync().ConfigureAwait(false);
         if (Updater.Info is { State: UpdateState.Ready, Version: { } version })
-            Notify("info", $"Версия {version} скачана. Она включится при следующем запуске Rafferty.");
+            Notify("info", L.T($"Версия {version} скачана. Она включится при следующем запуске Rafferty.", $"Version {version} is downloaded. It takes over the next time you start Rafferty."));
     }
 
     private async Task WatchdogAsync()
@@ -875,7 +919,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Log.Warning($"Фоновая проверка: {ex.Message}");
+            Log.Warning(L.T($"Фоновая проверка: {ex.Message}", $"Background check: {ex.Message}"));
         }
     }
 
@@ -905,7 +949,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         if (!await _operation.WaitAsync(0).ConfigureAwait(false)) return;
         try
         {
-            Notify("warning", $"{string.Join(" и ", broken.Select(AutoTuner.GroupName))} перестал открываться — подбираю новый способ.");
+            Notify("warning", L.T($"{string.Join(" и ", broken.Select(AutoTuner.GroupName))} перестал открываться — подбираю новый способ.", $"No longer opening: {string.Join(" and ", broken.Select(AutoTuner.GroupName))}. Looking for a new method."));
             foreach (var group in broken)
             {
                 _failStreak[group] = 0;
@@ -917,7 +961,7 @@ public sealed class RaffertyCore : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Log.Warning($"Автопочинка: {ex.Message}");
+            Log.Warning(L.T($"Автопочинка: {ex.Message}", $"Automatic repair: {ex.Message}"));
         }
         finally
         {
@@ -937,7 +981,7 @@ public sealed class RaffertyCore : IAsyncDisposable
             _networkId = id;
             VideoProbe.Forget();
             TelegramRoutes.Shared.Forget();
-            Log.Info("Сеть изменилась.");
+            Log.Info(L.T("Сеть изменилась.", "The network has changed."));
             Publish();
             if (Engine.Status.State != EngineState.Running || _activity is not null || _settings.ManualRecipe is not null) return;
             try
@@ -947,17 +991,17 @@ public sealed class RaffertyCore : IAsyncDisposable
                     if (!await _operation.WaitAsync(0).ConfigureAwait(false)) return;
                     try
                     {
-                        Notify("info", "Новая сеть — подбираю способ обхода.");
+                        Notify("info", L.T("Новая сеть — подбираю способ обхода.", "New network: looking for a method that works."));
                         await TuneCoreAsync(TuneMode.Quick, TuneGroups.All, [], null).ConfigureAwait(false);
                     }
                     finally { _operation.Release(); }
                 }
                 else
                 {
-                    await RestartIfRunningAsync("Сеть изменилась — включены способы, которые работали в ней раньше.").ConfigureAwait(false);
+                    await RestartIfRunningAsync(L.T("Сеть изменилась — включены способы, которые работали в ней раньше.", "The network has changed. The methods that worked here before are on.")).ConfigureAwait(false);
                 }
             }
-            catch (Exception ex) { Log.Warning($"Смена сети: {ex.Message}"); }
+            catch (Exception ex) { Log.Warning(L.T($"Смена сети: {ex.Message}", $"Network change: {ex.Message}")); }
         }, TaskScheduler.Default);
     }
 
@@ -968,18 +1012,20 @@ public sealed class RaffertyCore : IAsyncDisposable
         while (_crashes.Count > 0 && _crashes.Peek() < DateTimeOffset.Now.AddMinutes(-2)) _crashes.Dequeue();
         if (_crashes.Count > 3)
         {
-            Notify("error", "Движок падает слишком часто. Нажмите «Что-то не работает?» → «Исправить всё».");
+            Notify("error", L.T("Движок падает слишком часто. Нажмите «Что-то не работает?» → «Исправить всё».", "The engine keeps crashing. Press “Something not working?”, then “Nothing works: fix everything”."));
             return;
         }
         try
         {
             await Task.Delay(1000).ConfigureAwait(false);
+            // In that second the user may have switched it off, or started something else.
+            if (_disposed || _turnedOff || _activity is not null || Engine.Status.State != EngineState.Failed) return;
             await Engine.StartAsync(status.Recipe, Arguments(status.Recipe)).ConfigureAwait(false);
-            Notify("warning", "Движок перезапущен после сбоя.");
+            Notify("warning", L.T("Движок перезапущен после сбоя.", "The engine was restarted after a crash."));
         }
         catch (Exception ex)
         {
-            Notify("error", $"Не удалось перезапустить движок: {ex.Message}");
+            Notify("error", L.T($"Не удалось перезапустить движок: {ex.Message}", $"Couldn’t restart the engine: {ex.Message}"));
         }
     }
 

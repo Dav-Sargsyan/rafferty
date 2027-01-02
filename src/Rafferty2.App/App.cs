@@ -27,7 +27,7 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
         }
         catch (Exception ex)
         {
-            MessageBox($"Rafferty не смог подготовить свои файлы:\n\n{ex.Message}", MB_ICONERROR);
+            MessageBox(L.T($"Rafferty не смог подготовить свои файлы:\n\n{ex.Message}", $"Rafferty couldn’t prepare its files:\n\n{ex.Message}"), MB_ICONERROR);
             _window.Destroy();
             return;
         }
@@ -58,8 +58,10 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
         catch (WebView2RuntimeNotFoundException)
         {
             _window.Hide();
-            MessageBox("Для окна Rafferty нужен компонент Microsoft Edge WebView2. Обычно он уже есть в Windows 10 и 11, но здесь его нет.\n\n" +
+            MessageBox(L.T("Для окна Rafferty нужен компонент Microsoft Edge WebView2. Обычно он уже есть в Windows 10 и 11, но здесь его нет.\n\n" +
                 "Обход всё равно работает: управлять им можно из значка Rafferty рядом с часами. Чтобы вернуть окно, установите WebView2 Runtime с сайта Microsoft.",
+                "Rafferty’s window needs Microsoft Edge WebView2. Windows 10 and 11 usually have it, but this computer doesn’t.\n\n" +
+                "The bypass still works: control it from the Rafferty icon next to the clock. To get the window back, install WebView2 Runtime from Microsoft’s website."),
                 MB_ICONWARNING);
         }
 
@@ -68,7 +70,7 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
             try { await _core.ConnectAsync(); }
             catch (Exception ex)
             {
-                _core.Log.Error($"Автовключение: {ex.Message}");
+                _core.Log.Error(L.T($"Автовключение: {ex.Message}", $"Turning on at launch: {ex.Message}"));
                 _core.Notify("error", ex.Message);
             }
         }
@@ -85,7 +87,7 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
             if (!_trayHintShown && _core.Engine.Status.State == EngineState.Running)
             {
                 _trayHintShown = true;
-                _tray?.Balloon("info", "Rafferty продолжает работать в трее. Обход включён.");
+                _tray?.Balloon("info", L.T("Rafferty продолжает работать в трее. Обход включён.", "Rafferty keeps running in the tray. The bypass is on."));
             }
         }
         else
@@ -103,7 +105,7 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
-            throw new InvalidOperationException("Запуск отменён. Без прав администратора обход не заработает.");
+            throw new InvalidOperationException(L.T("Запуск отменён. Без прав администратора обход не заработает.", "Start cancelled. The bypass can’t work without administrator rights."));
         }
         UiThread.Current.Run(() => _ = ExitAsync());
     }
@@ -113,7 +115,7 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
     {
         var target = Environment.ProcessPath!;
         if (Updater.TakePending(paths, target, typeof(App).Assembly.GetName().Version!) is not { } file)
-            throw new InvalidOperationException("Скачанное обновление не найдено. Проверьте обновления ещё раз.");
+            throw new InvalidOperationException(L.T("Скачанное обновление не найдено. Проверьте обновления ещё раз.", "The downloaded update is missing. Check for updates again."));
         Updater.Launch(file, target, _core?.Engine.Status.State == EngineState.Running ? [Updater.ConnectArgument] : []);
         UiThread.Current.Run(() => _ = ExitAsync());
     }
@@ -147,12 +149,12 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
         var busy = snapshot.Activity is not null;
         return
         [
-            new("Открыть Rafferty", _window.Show, Default: true),
+            new(L.T("Открыть Rafferty", "Open Rafferty"), _window.Show, Default: true),
             TrayMenuItem.Separator,
-            new(on ? "Выключить обход" : "Включить обход", () => Run(on ? _core.DisconnectAsync : _core.ConnectAsync), !busy || on),
-            new("Починить всё", () => Run(async () => { var r = await _core.RepairAsync("everything", null); _tray?.Balloon(r.Kind, r.Message); }), !busy && snapshot.IsAdministrator),
+            new(on ? L.T("Выключить обход", "Turn the bypass off") : L.T("Включить обход", "Turn the bypass on"), () => Run(on ? _core.DisconnectAsync : _core.ConnectAsync), !busy || on),
+            new(L.T("Починить всё", "Fix everything"), () => Run(async () => { var r = await _core.RepairAsync("everything", null); _tray?.Balloon(r.Kind, r.Message); }), !busy && snapshot.IsAdministrator),
             TrayMenuItem.Separator,
-            new("Выход", () => _ = ExitAsync()),
+            new(L.T("Выход", "Quit"), () => _ = ExitAsync()),
         ];
     }
 
@@ -165,12 +167,12 @@ internal sealed class App(AppPaths paths, bool autostart, bool connect)
             : TrayState.Off;
         var tip = state switch
         {
-            TrayState.Busy when snapshot.Activity == Activities.Tuning => "Rafferty — подбираю настройки",
-            TrayState.Busy when snapshot.Activity == Activities.Repair => "Rafferty — чиню",
-            TrayState.Busy => "Rafferty — подождите",
-            TrayState.On => "Rafferty — обход включён",
-            TrayState.Trouble => "Rafferty — ошибка, откройте окно",
-            _ => "Rafferty — обход выключен",
+            TrayState.Busy when snapshot.Activity == Activities.Tuning => L.T("Rafferty — подбираю настройки", "Rafferty: finding what works"),
+            TrayState.Busy when snapshot.Activity == Activities.Repair => L.T("Rafferty — чиню", "Rafferty: fixing"),
+            TrayState.Busy => L.T("Rafferty — подождите", "Rafferty: please wait"),
+            TrayState.On => L.T("Rafferty — обход включён", "Rafferty: the bypass is on"),
+            TrayState.Trouble => L.T("Rafferty — ошибка, откройте окно", "Rafferty: something went wrong, open the window"),
+            _ => L.T("Rafferty — обход выключен", "Rafferty: the bypass is off"),
         };
         _tray.Update(state, tip);
     }

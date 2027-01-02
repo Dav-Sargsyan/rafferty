@@ -12,20 +12,20 @@ public sealed partial class Lists(AppPaths paths, AppLog log)
     public const string MyExclude = "my-exclude";
     public const string MyIpExclude = "my-ip-exclude";
 
-    /// <summary>Put into "Мои сайты" once; after that the list belongs to the user. Their media servers are in the built-in list.</summary>
+    /// <summary>Put into "My sites" once; after that the list belongs to the user. Their media servers are in the built-in list.</summary>
     public static readonly IReadOnlyList<string> Suggested = ["instagram.com", "tiktok.com"];
     public const int SuggestedVersion = 1;
 
-    private static readonly (string Id, string File, string Title, string Description, bool Editable)[] Known =
+    private static (string Id, string File, string Title, string Description, bool Editable)[] Known =>
     [
-        (MySites, ListFiles.MySites, "Мои сайты", "Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.", true),
-        (MyExclude, ListFiles.MyExclude, "Не трогать", "Сайты, которые Rafferty пропускает как есть: банки, госуслуги, игры с античитом.", true),
-        (MyIpExclude, ListFiles.MyIpExclude, "Не трогать (IP)", "Адреса и подсети, которые обход пропускает без изменений.", true),
-        ("sites", ListFiles.Sites, "Встроенный список сайтов", "Discord, медиасерверы Instagram и TikTok и другие сервисы.", false),
-        ("youtube", ListFiles.Youtube, "Встроенный список YouTube", "Домены YouTube и Google, которые обрабатываются отдельно.", false),
-        ("twitch", ListFiles.Twitch, "Встроенный список Twitch", "Сайт Twitch и серверы стримов.", false),
-        ("exclude", ListFiles.Exclude, "Встроенные исключения", "Сервисы, которые ломаются от обхода.", false),
-        ("ip-ranges", ListFiles.IpRanges, "Подсети", "Адреса для режима «по списку подсетей» и для игр.", false),
+        (MySites, ListFiles.MySites, L.T("Мои сайты", "My sites"), L.T("Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.", "Sites to open through Rafferty. Subdomains are included automatically."), true),
+        (MyExclude, ListFiles.MyExclude, L.T("Не трогать", "Leave alone"), L.T("Сайты, которые Rafferty пропускает как есть: банки, госуслуги, игры с античитом.", "Sites Rafferty lets through untouched: banks, government services, games with anti-cheat."), true),
+        (MyIpExclude, ListFiles.MyIpExclude, L.T("Не трогать (IP)", "Leave alone (IP)"), L.T("Адреса и подсети, которые обход пропускает без изменений.", "Addresses and subnets the bypass lets through unchanged."), true),
+        ("sites", ListFiles.Sites, L.T("Встроенный список сайтов", "Built-in site list"), L.T("Discord, медиасерверы Instagram и TikTok и другие сервисы.", "Discord, the Instagram and TikTok media servers, and other services."), false),
+        ("youtube", ListFiles.Youtube, L.T("Встроенный список YouTube", "Built-in YouTube list"), L.T("Домены YouTube и Google, которые обрабатываются отдельно.", "YouTube and Google domains that are handled separately."), false),
+        ("twitch", ListFiles.Twitch, L.T("Встроенный список Twitch", "Built-in Twitch list"), L.T("Сайт Twitch и серверы стримов.", "The Twitch site and its stream servers."), false),
+        ("exclude", ListFiles.Exclude, L.T("Встроенные исключения", "Built-in exceptions"), L.T("Сервисы, которые ломаются от обхода.", "Services that a bypass breaks."), false),
+        ("ip-ranges", ListFiles.IpRanges, L.T("Подсети", "Subnets"), L.T("Адреса для режима «по списку подсетей» и для игр.", "Addresses for the “Subnet list” mode and for games."), false),
     ];
 
     public IReadOnlyList<ListInfo> All(bool includeContent) => Known.Select(k =>
@@ -50,10 +50,10 @@ public sealed partial class Lists(AppPaths paths, AppLog log)
         var isIp = known.Id == MyIpExclude;
         var lines = content.Replace("\r", "", StringComparison.Ordinal).Split('\n').Select(l => l.Trim()).ToList();
         var invalid = lines.Where(IsEntry).Where(l => isIp ? !IsIpOrCidr(l) : !IsDomain(l)).Take(3).ToArray();
-        if (invalid.Length > 0) throw new ArgumentException($"Не похоже на {(isIp ? "IP-адрес" : "адрес сайта")}: {string.Join(", ", invalid)}");
+        if (invalid.Length > 0) throw new ArgumentException(L.T($"Не похоже на {(isIp ? "IP-адрес" : "адрес сайта")}: {string.Join(", ", invalid)}", $"This doesn’t look like {(isIp ? "an IP address" : "a site address")}: {string.Join(", ", invalid)}"));
         lines = lines.Select(l => IsEntry(l) && !isIp ? NormalizeDomain(l) : l).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         await WriteAsync(known.File, lines, isIp).ConfigureAwait(false);
-        log.Info($"Список «{known.Title}» сохранён.");
+        log.Info(L.T($"Список «{known.Title}» сохранён.", $"The list “{known.Title}” is saved."));
         return All(true).First(l => l.Id == id);
     }
 
@@ -61,13 +61,13 @@ public sealed partial class Lists(AppPaths paths, AppLog log)
     public async Task<bool> AddAsync(string id, string domain)
     {
         var known = Editable(id);
-        if (!IsDomain(domain)) throw new ArgumentException($"Не похоже на адрес сайта: {domain}");
+        if (!IsDomain(domain)) throw new ArgumentException(L.T($"Не похоже на адрес сайта: {domain}", $"This doesn’t look like a site address: {domain}"));
         var normalized = NormalizeDomain(domain);
         var lines = Read(known.File).ToList();
         if (lines.Any(l => string.Equals(l, normalized, StringComparison.OrdinalIgnoreCase))) return false;
         lines.Add(normalized);
         await WriteAsync(known.File, lines, false).ConfigureAwait(false);
-        log.Info($"«{normalized}» добавлен в список «{known.Title}».");
+        log.Info(L.T($"«{normalized}» добавлен в список «{known.Title}».", $"{normalized} was added to “{known.Title}”."));
         return true;
     }
 
@@ -78,14 +78,14 @@ public sealed partial class Lists(AppPaths paths, AppLog log)
         var lines = Read(known.File).ToList();
         if (lines.RemoveAll(l => string.Equals(l, normalized, StringComparison.OrdinalIgnoreCase)) == 0) return false;
         await WriteAsync(known.File, lines, known.Id == MyIpExclude).ConfigureAwait(false);
-        log.Info($"«{normalized}» убран из списка «{known.Title}».");
+        log.Info(L.T($"«{normalized}» убран из списка «{known.Title}».", $"{normalized} was removed from “{known.Title}”."));
         return true;
     }
 
     private (string Id, string File, string Title, string Description, bool Editable) Editable(string id)
     {
         var known = Known.FirstOrDefault(k => k.Id == id);
-        if (known.Id is null || !known.Editable) throw new InvalidOperationException("Этот список нельзя изменить.");
+        if (known.Id is null || !known.Editable) throw new InvalidOperationException(L.T("Этот список нельзя изменить.", "This list can’t be changed."));
         return known;
     }
 
@@ -146,6 +146,6 @@ public static class Autostart
         var (code, output) = enabled
             ? await WindowsSystem.RunAsync("schtasks", $"/Create /TN \"{TaskName}\" /TR \"\\\"{executable}\\\" --autostart\" /SC ONLOGON /RL HIGHEST /F").ConfigureAwait(false)
             : await WindowsSystem.RunAsync("schtasks", $"/Delete /TN \"{TaskName}\" /F").ConfigureAwait(false);
-        if (code != 0 && enabled) throw new InvalidOperationException($"Не удалось настроить автозапуск: {output.Trim()}");
+        if (code != 0 && enabled) throw new InvalidOperationException(L.T($"Не удалось настроить автозапуск: {output.Trim()}", $"Couldn’t set up starting with Windows: {output.Trim()}"));
     }
 }

@@ -70,9 +70,9 @@ internal sealed class TelegramRoutes
         var id = Math.Abs((int)dc) % TelegramCipher.TestOffset;
         // The app asks again and again; with every way closed there is no point in knocking each time.
         if (_resting.TryGetValue(id, out var until) && until > DateTimeOffset.UtcNow)
-            throw new IOException($"Дата-центр {id} пока недоступен.");
+            throw new IOException(L.T($"Дата-центр {id} пока недоступен.", $"Data center {id} is unavailable for now."));
         var ways = new Queue<TelegramWay>(Ways(dc));
-        if (ways.Count == 0) throw new IOException($"Неизвестный дата-центр {dc}.");
+        if (ways.Count == 0) throw new IOException(L.T($"Неизвестный дата-центр {dc}.", $"Unknown data center {dc}."));
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         cts.CancelAfter(timeout);
@@ -100,13 +100,13 @@ internal sealed class TelegramRoutes
                     running.Remove(done);
                     if (token.IsCancellationRequested) token.ThrowIfCancellationRequested();
                     MarkBad(tried);
-                    problem ??= done.Exception?.InnerException ?? new TimeoutException($"{tried}: нет ответа.");
+                    problem ??= done.Exception?.InnerException ?? new TimeoutException(L.T($"{tried}: нет ответа.", $"{tried}: no reply."));
                 }
             }
             // Three seconds, then six, and so on up to a minute.
             var failures = _failures.AddOrUpdate(id, 1, (_, n) => n + 1);
             _resting[id] = DateTimeOffset.UtcNow + RestFor * Math.Min(LongestRest, 1 << Math.Min(failures - 1, 8));
-            throw problem ?? new TimeoutException("Нет ответа.");
+            throw problem ?? new TimeoutException(L.T("Нет ответа.", "No reply."));
         }
         finally
         {

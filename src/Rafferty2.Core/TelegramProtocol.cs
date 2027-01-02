@@ -161,7 +161,7 @@ internal static class TelegramPackets
             body = (int)(BinaryPrimitives.ReadUInt32LittleEndian(buffer) & 0x7fffffff);
             header = 4;
         }
-        if (body is <= 0 or > Limit) throw new InvalidDataException("Непонятный пакет Telegram.");
+        if (body is <= 0 or > Limit) throw new InvalidDataException(L.T("Непонятный пакет Telegram.", "Unrecognized Telegram packet."));
         return buffer.Length >= header + body ? header + body : 0;
     }
 }

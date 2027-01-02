@@ -35,6 +35,7 @@ export interface EngineStatus {
 }
 
 export interface Settings {
+  language: 'ru' | 'en';
   manualRecipe: Recipe | null;
   connectOnLaunch: boolean;
   startWithWindows: boolean;

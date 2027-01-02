@@ -2,6 +2,7 @@ import type {
   Api, Events, HostCheck, Issue, ListInfo, LogLine, Recipe, Settings, Snapshot, SystemCheck, TargetReport,
   TechniqueCatalog, TechniqueInfo, TuneRound,
 } from './types';
+import { lang, t } from './lang';
 
 type Listener<K extends keyof Events> = (data: Events[K]) => void;
 const listeners: { [K in keyof Events]?: Set<Listener<K>> } = {};
@@ -49,7 +50,7 @@ function createDesktopApi(view: WebView): Api {
       pending.delete(msg.id);
       if (!p) return;
       if (msg.ok) p.resolve(msg.result);
-      else p.reject(new Error(msg.error ?? 'Неизвестная ошибка'));
+      else p.reject(new Error(msg.error ?? t('Неизвестная ошибка', 'Unknown error')));
     } else if (msg.type === 'event' && msg.name) {
       emit(msg.name, msg.data as never);
     }
@@ -71,14 +72,14 @@ function createDesktopApi(view: WebView): Api {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-const TARGETS: [string, string, string[]][] = [
+const targets = (): [string, string, string[]][] => [
   ['youtube', 'YouTube', ['www.youtube.com', 'i.ytimg.com', 'yt3.ggpht.com']],
-  ['video', 'Видео YouTube', ['redirector.googlevideo.com', 'rr1---sn-n8v7kn7r.googlevideo.com']],
+  ['video', t('Видео YouTube', 'YouTube video'), ['redirector.googlevideo.com', 'rr1---sn-n8v7kn7r.googlevideo.com']],
   ['discord', 'Discord', ['discord.com', 'gateway.discord.gg', 'cdn.discordapp.com', 'updates.discord.com']],
-  ['voice', 'Голос Discord', ['Сервер finland', 'Сервер warsaw', 'Сервер bucharest']],
+  ['voice', t('Голос Discord', 'Discord voice'), ['finland', 'warsaw', 'bucharest'].map(r => t(`Сервер ${r}`, `Server ${r}`))],
   ['twitch', 'Twitch', ['www.twitch.tv', 'usher.ttvnw.net', 'euc11.playlist.ttvnw.net', 'gql.twitch.tv']],
-  ['telegram', 'Telegram', ['Дата-центр 1', 'Дата-центр 2', 'Дата-центр 3', 'Дата-центр 4', 'Дата-центр 5']],
-  ['internet', 'Интернет', ['ya.ru', 'www.google.com']],
+  ['telegram', 'Telegram', [1, 2, 3, 4, 5].map(n => t(`Дата-центр ${n}`, `Data center ${n}`))],
+  ['internet', t('Интернет', 'Internet'), ['ya.ru', 'www.google.com']],
 ];
 
 /** Recipe slot of each tuning group. */
@@ -88,11 +89,13 @@ const GROUP_OF_TARGET: Record<string, string> = { youtube: 'youtube', video: 'vi
 function createMockApi(): Api {
   const params = new URLSearchParams(location.search);
   let catalog: TechniqueCatalog = { tls: [], quic: [], voice: [], gameUdp: [] };
+  const english = new Map<string, { name: string; about: string }>();
   const ready = import('../../strategies/techniques.json').then(m => {
-    const lib = m.default as unknown as Record<keyof TechniqueCatalog, { id: string; name: string; about?: string; groups?: string[] }[]>;
-    const info = (t: { id: string; name: string; about?: string; groups?: string[] }, tls: boolean): TechniqueInfo =>
-      ({ id: t.id, name: t.name, about: t.about ?? '', groups: tls ? (t.groups ?? ['youtube', 'video', 'sites', 'twitch']) : [], verdicts: {} });
-    catalog = { tls: lib.tls.map(t => info(t, true)), quic: lib.quic.map(t => info(t, false)), voice: lib.voice.map(t => ({ ...info(t, false), groups: ['voice'] })), gameUdp: lib.gameUdp.map(t => info(t, false)) };
+    const lib = m.default as unknown as Record<keyof TechniqueCatalog, { id: string; name: string; nameEn?: string; about?: string; aboutEn?: string; groups?: string[] }[]>;
+    const info = (x: { id: string; name: string; nameEn?: string; about?: string; aboutEn?: string; groups?: string[] }, tls: boolean): TechniqueInfo =>
+      ({ id: x.id, name: x.name, about: x.about ?? '', groups: tls ? (x.groups ?? ['youtube', 'video', 'sites', 'twitch']) : [], verdicts: {} });
+    catalog = { tls: lib.tls.map(t => info(t, true)), quic: lib.quic.map(t => info(t, false)), voice: lib.voice.map(t => ({ ...info(t, false), groups: ['voice'] })), gameUdp: lib.gameUdp.map(x => info(x, false)) };
+    for (const x of [...lib.tls, ...lib.quic, ...lib.voice, ...lib.gameUdp]) english.set(x.id, { name: x.nameEn ?? x.name.replace('Альт', 'Alt'), about: x.aboutEn ?? '' });
   });
   const works: Record<string, Set<string>> = { youtube: new Set(['host-mask', 'decoy-google']), video: new Set(['twin-reverse', 'twin-noack']), sites: new Set(['decoy-split', 'md5-disorder']), voice: new Set(['voice-wide']), twitch: new Set(params.get('twitch') ? ['twitch-twin-reverse'] : ['as-is']) };
   const list = (g: string) => (g === 'voice' ? catalog.voice : catalog.tls.filter(t => t.groups.includes(g)));
@@ -100,7 +103,7 @@ function createMockApi(): Api {
   const log: LogLine[] = [];
   let cancel = false;
   const settings: Settings = {
-    manualRecipe: null, connectOnLaunch: true, startWithWindows: false, startMinimized: false, closeToTray: true,
+    language: lang(), manualRecipe: null, connectOnLaunch: true, startWithWindows: false, startMinimized: false, closeToTray: true,
     notifications: true, autoTuneOnNewNetwork: true, restartOnCrash: true, autoUpdate: true, watchdog: true, gameFilter: 'off',
     gameTcpPorts: '1024-65535', gameUdpPorts: '1024-65535', ipSet: 'none', youtubeWs: 'off', reviveVideo: true, suggestedSites: 1,
     telegram: false, telegramPort: 14430, telegramSecret: '',
@@ -110,25 +113,28 @@ function createMockApi(): Api {
     engine: { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null },
     settings, networkId: '3fa1c09e7d21', recipe, manual: false, activity: null, tuning: false, checking: false, checkingTargets: [],
     isAdministrator: params.get('admin') !== '0', lastReports: null, lastCheckedAt: null, tunedAt: null,
-    update: params.get('update') ? { state: 'ready', version: '2.0.8', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
+    update: params.get('update') ? { state: 'ready', version: '2.0.9', percent: 100, message: null } : { state: 'idle', version: null, percent: 0, message: null },
     telegram: { listening: false, clients: 0, problem: null },
   };
-  const lists: ListInfo[] = [
-    { id: 'my-sites', title: 'Мои сайты', description: 'Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.', editable: true, entries: 3, content: 'instagram.com\ntiktok.com\nrutracker.org' },
-    { id: 'my-exclude', title: 'Не трогать', description: 'Сайты, которые Rafferty пропускает как есть: банки, госуслуги, игры с античитом.', editable: true, entries: 1, content: 'sberbank.ru' },
-    { id: 'my-ip-exclude', title: 'Не трогать (IP)', description: 'Адреса и подсети, которые обход пропускает без изменений.', editable: true, entries: 0, content: '' },
-    { id: 'sites', title: 'Встроенный список сайтов', description: 'Discord и другие заблокированные сервисы.', editable: false, entries: 74, content: null },
-    { id: 'youtube', title: 'Встроенный список YouTube', description: 'Домены YouTube и Google, которые обрабатываются отдельно.', editable: false, entries: 31, content: null },
-    { id: 'exclude', title: 'Встроенные исключения', description: 'Сервисы, которые ломаются от обхода.', editable: false, entries: 52, content: null },
-    { id: 'ip-ranges', title: 'Подсети', description: 'Адреса для режима «по списку подсетей» и для игр.', editable: false, entries: 1830, content: null },
+  const lists = (): ListInfo[] => listTexts().map(l => ({ ...l, ...listState[l.id] }));
+  const listState: Record<string, { content: string | null; entries: number }> = {};
+  const listTexts = (): ListInfo[] => [
+    { id: 'my-sites', title: t('Мои сайты', 'My sites'), description: t('Сайты, которые нужно открывать через Rafferty. Поддомены подхватываются сами.', 'Sites to open through Rafferty. Subdomains are included automatically.'), editable: true, entries: 3, content: 'instagram.com\ntiktok.com\nrutracker.org' },
+    { id: 'my-exclude', title: t('Не трогать', 'Leave alone'), description: t('Сайты, которые Rafferty пропускает как есть: банки, госуслуги, игры с античитом.', 'Sites Rafferty lets through untouched: banks, government services, games with anti-cheat.'), editable: true, entries: 1, content: 'sberbank.ru' },
+    { id: 'my-ip-exclude', title: t('Не трогать (IP)', 'Leave alone (IP)'), description: t('Адреса и подсети, которые обход пропускает без изменений.', 'Addresses and subnets the bypass lets through unchanged.'), editable: true, entries: 0, content: '' },
+    { id: 'sites', title: t('Встроенный список сайтов', 'Built-in site list'), description: t('Discord и другие заблокированные сервисы.', 'Discord and other blocked services.'), editable: false, entries: 74, content: null },
+    { id: 'youtube', title: t('Встроенный список YouTube', 'Built-in YouTube list'), description: t('Домены YouTube и Google, которые обрабатываются отдельно.', 'YouTube and Google domains that are handled separately.'), editable: false, entries: 31, content: null },
+    { id: 'exclude', title: t('Встроенные исключения', 'Built-in exceptions'), description: t('Сервисы, которые ломаются от обхода.', 'Services that a bypass breaks.'), editable: false, entries: 52, content: null },
+    { id: 'ip-ranges', title: t('Подсети', 'Subnets'), description: t('Адреса для режима «по списку подсетей» и для игр.', 'Addresses for the “Subnet list” mode and for games.'), editable: false, entries: 1830, content: null },
   ];
+  for (const l of listTexts()) listState[l.id] = { content: l.content, entries: l.entries };
   const push = () => emit('snapshot', structuredClone(snap));
   const write = (level: LogLine['level'], text: string) => {
     const line = { time: new Date().toISOString(), level, text };
     log.push(line);
     emit('log', line);
   };
-  write('info', 'Rafferty 2.0.7 готов. Приёмов: 48.');
+  write('info', t('Rafferty 2.0.8 готов. Приёмов: 48.', 'Rafferty 2.0.8 is ready. Methods: 48.'));
 
   const healthy = (group: string) => snap.engine.state === 'running' && works[group]?.has(recipe[SLOT[group]]);
   const probeHost = async (targetId: string, host: string, ok: boolean): Promise<HostCheck> => {
@@ -136,22 +142,22 @@ function createMockApi(): Api {
     const latency = Math.round(40 + Math.random() * 90);
     const check: HostCheck = ok
       ? { targetId, host, ok: true, reached: true, mbps: targetId === 'video' || host === 'www.twitch.tv' ? 48 : null, latencyMs: latency, problem: null, checks: [{ protocol: 'TLS 1.3', outcome: 'ok', latencyMs: latency, detail: null, bytes: 131072, mbps: null }, { protocol: 'TLS 1.2', outcome: 'ok', latencyMs: latency + 8, detail: null, bytes: 0, mbps: null }] }
-      : { targetId, host, ok: false, reached: false, mbps: null, latencyMs: null, problem: 'Соединение замирает после первых килобайт — так режет провайдер.', checks: [{ protocol: 'TLS 1.3', outcome: 'stalled', latencyMs: null, detail: 'Соединение замирает после первых килобайт — так режет провайдер.', bytes: 16384, mbps: null }, { protocol: 'TLS 1.2', outcome: 'timeout', latencyMs: null, detail: 'Сайт не ответил вовремя.', bytes: 0, mbps: null }] };
+      : { targetId, host, ok: false, reached: false, mbps: null, latencyMs: null, problem: t('Соединение замирает после первых килобайт — так режет провайдер.', 'The connection stalls after the first kilobytes: that’s your provider blocking it.'), checks: [{ protocol: 'TLS 1.3', outcome: 'stalled', latencyMs: null, detail: t('Соединение замирает после первых килобайт — так режет провайдер.', 'The connection stalls after the first kilobytes: that’s your provider blocking it.'), bytes: 16384, mbps: null }, { protocol: 'TLS 1.2', outcome: 'timeout', latencyMs: null, detail: t('Сайт не ответил вовремя.', 'The site did not reply in time.'), bytes: 0, mbps: null }] };
     emit('check', check);
     return check;
   };
   const runChecks = async (custom: string[] = [], only?: string): Promise<TargetReport[]> => {
-    const base = TARGETS.filter(([id]) => !only || id === only);
+    const base = targets().filter(([id]) => !only || id === only);
     snap.checking = true; snap.checkingTargets = base.map(([id]) => id); push();
-    const targets = [...base, ...custom.map(h => [`custom:${h}`, h, [h]] as [string, string, string[]])];
-    const reports = await Promise.all(targets.map(async ([id, name, hosts]) => {
+    const all = [...base, ...custom.map(h => [`custom:${h}`, h, [h]] as [string, string, string[]])];
+    const reports = await Promise.all(all.map(async ([id, name, hosts]) => {
       const ok = id === 'internet' || (id === 'telegram' && !params.get('tgblocked')) || healthy(GROUP_OF_TARGET[id] ?? 'sites');
       const checks = await Promise.all(hosts.map(h => probeHost(id, h, ok)));
       const passed = checks.filter(c => c.ok).length;
       return { id, name, hosts: checks, health: passed === checks.length ? 'working' : passed === 0 ? 'blocked' : 'partial' } as TargetReport;
     }));
     snap.checking = false; snap.checkingTargets = [];
-    snap.lastReports = TARGETS.flatMap(([id]) => reports.find(r => r.id === id) ?? snap.lastReports?.find(r => r.id === id) ?? []); snap.lastCheckedAt = new Date().toISOString(); push();
+    snap.lastReports = targets().flatMap(([id]) => reports.find(r => r.id === id) ?? snap.lastReports?.find(r => r.id === id) ?? []); snap.lastCheckedAt = new Date().toISOString(); push();
     return reports;
   };
   const start = async () => {
@@ -179,10 +185,10 @@ function createMockApi(): Api {
         const ok = works[g].has(id);
         const checks = g === 'voice' ? 3 : 4;
         const passed = ok ? checks : Math.random() < 0.3 ? 2 : 0;
-        const verdict = { passed, total: checks, latencyMs: 80, testedAt: new Date().toISOString(), problem: ok ? null : 'Соединение замирает', mbps: ok && g === 'video' ? 48 : null, ratio: passed / checks };
+        const verdict = { passed, total: checks, latencyMs: 80, testedAt: new Date().toISOString(), problem: ok ? null : t('Соединение замирает', 'The connection stalls'), mbps: ok && g === 'video' ? 48 : null, ratio: passed / checks };
         list(g).find(t => t.id === id)!.verdicts[g] = verdict;
         if (ok) locked.set(g, id);
-        return { group: g, techniqueId: id, state: ok ? 'passed' : passed > 0 ? 'partial' : 'failed', passed, checks, latencyMs: ok ? 80 : null, problem: ok ? null : 'discord.com: соединение замирает', mbps: ok && g === 'video' ? 48 : null } as TuneRound['groups'][number];
+        return { group: g, techniqueId: id, state: ok ? 'passed' : passed > 0 ? 'partial' : 'failed', passed, checks, latencyMs: ok ? 80 : null, problem: ok ? null : t('discord.com: соединение замирает', 'discord.com: the connection stalls'), mbps: ok && g === 'video' ? 48 : null } as TuneRound['groups'][number];
       });
       emit('tune', { index: i, total, state: results.every(r => r.state === 'passed') ? 'passed' : 'partial', groups: results, error: null });
     }
@@ -194,52 +200,62 @@ function createMockApi(): Api {
 
   const api: Api = {
     getSnapshot: async () => structuredClone(snap),
-    getTechniques: async () => { await ready; return structuredClone(catalog); },
-    connect: async () => {
-      if (!snap.tunedAt) { emit('notice', { kind: 'info', text: 'Эта сеть ещё не проверялась — подбираю способ обхода.' }); await tune(['youtube', 'video', 'sites', 'voice', 'twitch']); return; }
-      await start(); write('success', 'Обход работает.'); void runChecks();
+    getTechniques: async () => {
+      await ready;
+      const copy = structuredClone(catalog);
+      if (lang() === 'en') for (const x of [...copy.tls, ...copy.quic, ...copy.voice, ...copy.gameUdp]) Object.assign(x, english.get(x.id));
+      return copy;
     },
-    disconnect: async () => { cancel = true; snap.engine = { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null }; push(); write('info', 'Обход выключен.'); },
+    connect: async () => {
+      if (!snap.tunedAt) { emit('notice', { kind: 'info', text: t('Эта сеть ещё не проверялась — подбираю способ обхода.', 'This network is new to me, so I’m looking for a method that works.') }); await tune(['youtube', 'video', 'sites', 'voice', 'twitch']); return; }
+      await start(); write('success', t('Обход работает.', 'The bypass is running.')); void runChecks();
+    },
+    disconnect: async () => { cancel = true; snap.lastReports = snap.lastReports?.filter(r => r.id === 'telegram') ?? null; snap.engine = { state: 'off', recipe: null, processId: null, since: null, error: null, commandLine: null }; push(); write('info', t('Обход выключен.', 'The bypass is off.')); },
     tune: async () => { void tune(['youtube', 'video', 'sites', 'voice', 'twitch']); },
     cancel: async () => { cancel = true; },
     runChecks: async custom => runChecks(custom),
     getSystemChecks: async () => {
       await sleep(900);
       const list: SystemCheck[] = [
-        { id: 'admin', title: 'Права администратора', severity: snap.isAdministrator ? 'ok' : 'problem', detail: snap.isAdministrator ? 'Есть' : 'Без них Rafferty не может обходить блокировки. Перезапустите программу — Windows спросит разрешение.', fixLabel: snap.isAdministrator ? null : 'Перезапустить' },
-        { id: 'bfe', title: 'Служба фильтрации Windows', severity: 'ok', detail: 'Работает', fixLabel: null },
-        { id: 'foreign', title: 'Другие программы обхода', severity: 'problem', detail: 'Работает GoodbyeDPI. Две программы обхода мешают друг другу.', fixLabel: 'Закрыть их' },
-        { id: 'interfering', title: 'Программы, которые мешают', severity: 'ok', detail: 'Не найдены', fixLabel: null },
-        { id: 'proxy', title: 'Прокси', severity: 'ok', detail: 'Не используется', fixLabel: null },
-        { id: 'dns', title: 'Подмена адресов (DNS)', severity: 'warning', detail: 'Провайдер подменяет адрес discord.com. Включите защищённый DNS — это одна кнопка.', fixLabel: 'Включить защищённый DNS' },
-        { id: 'hosts', title: 'Файл hosts', severity: 'ok', detail: 'Ничего лишнего', fixLabel: null },
-        { id: 'tcp-timestamps', title: 'Отметки времени TCP', severity: 'info', detail: 'Выключены. Некоторым приёмам они нужны — включите, если YouTube не открывается.', fixLabel: 'Включить' },
-        { id: 'vpn', title: 'VPN', severity: 'ok', detail: 'Не найден', fixLabel: null },
+        { id: 'admin', title: t('Права администратора', 'Administrator rights'), severity: snap.isAdministrator ? 'ok' : 'problem', detail: snap.isAdministrator ? t('Есть', 'Granted') : t('Без них Rafferty не может обходить блокировки. Перезапустите программу — Windows спросит разрешение.', 'Rafferty can’t bypass blocks without them. Restart the program and Windows will ask for permission.'), fixLabel: snap.isAdministrator ? null : t('Перезапустить', 'Restart') },
+        { id: 'bfe', title: t('Служба фильтрации Windows', 'Windows filtering service'), severity: 'ok', detail: t('Работает', 'Running'), fixLabel: null },
+        { id: 'foreign', title: t('Другие программы обхода', 'Other bypass programs'), severity: 'problem', detail: t('Работает GoodbyeDPI. Две программы обхода мешают друг другу.', 'GoodbyeDPI is running. Two bypass programs get in each other’s way.'), fixLabel: t('Закрыть их', 'Close them') },
+        { id: 'interfering', title: t('Программы, которые мешают', 'Interfering programs'), severity: 'ok', detail: t('Не найдены', 'None found'), fixLabel: null },
+        { id: 'proxy', title: t('Прокси', 'Proxy'), severity: 'ok', detail: t('Не используется', 'Not in use'), fixLabel: null },
+        { id: 'dns', title: t('Подмена адресов (DNS)', 'Forged addresses (DNS)'), severity: 'warning', detail: t('Провайдер подменяет адрес discord.com. Включите защищённый DNS — это одна кнопка.', 'Your provider forges the address of discord.com. Turn on secure DNS: it takes one click.'), fixLabel: t('Включить защищённый DNS', 'Turn on secure DNS') },
+        { id: 'hosts', title: t('Файл hosts', 'Hosts file'), severity: 'ok', detail: t('Ничего лишнего', 'Nothing unusual'), fixLabel: null },
+        { id: 'tcp-timestamps', title: t('Отметки времени TCP', 'TCP timestamps'), severity: 'info', detail: t('Выключены. Некоторым приёмам они нужны — включите, если YouTube не открывается.', 'Off. Some methods need them: turn them on if YouTube won’t open.'), fixLabel: t('Включить', 'Turn on') },
+        { id: 'vpn', title: 'VPN', severity: 'ok', detail: t('Не найден', 'Not found'), fixLabel: null },
       ];
       return list;
     },
-    fixSystemCheck: async id => { await sleep(600); return id === 'dns' ? 'Защищённый DNS включён.' : 'Готово.'; },
-    saveSettings: async s => { Object.assign(settings, s); snap.manual = s.manualRecipe !== null; push(); },
+    fixSystemCheck: async id => { await sleep(600); return id === 'dns' ? t('Защищённый DNS включён.', 'Secure DNS is on.') : t('Готово.', 'Done.'); },
+    saveSettings: async s => {
+      const spoken = s.language !== settings.language;
+      Object.assign(settings, s); snap.manual = s.manualRecipe !== null;
+      push();
+      if (spoken && snap.lastReports) void runChecks();
+    },
     setManualRecipe: async r => { settings.manualRecipe = r; snap.manual = r !== null; if (r) Object.assign(recipe, r); snap.recipe = { ...recipe }; push(); },
-    getLists: async () => structuredClone(lists),
-    saveList: async (id, content) => { const l = lists.find(x => x.id === id)!; l.content = content; l.entries = content.split('\n').filter(Boolean).length; return structuredClone(l); },
-    addToList: async (id, value) => { const l = lists.find(x => x.id === id)!; l.content = [l.content, value].filter(Boolean).join('\n'); l.entries++; return true; },
-    removeFromList: async (id, value) => { const l = lists.find(x => x.id === id)!; l.content = (l.content ?? '').split('\n').filter(x => x !== value).join('\n'); l.entries--; return true; },
+    getLists: async () => lists(),
+    saveList: async (id, content) => { listState[id] = { content, entries: content.split('\n').filter(Boolean).length }; return lists().find(x => x.id === id)!; },
+    addToList: async (id, value) => { const l = listState[id]; l.content = [l.content, value].filter(Boolean).join('\n'); l.entries++; return true; },
+    removeFromList: async (id, value) => { const l = listState[id]; l.content = (l.content ?? '').split('\n').filter(x => x !== value).join('\n'); l.entries--; return true; },
     repair: async (issue, value) => {
       snap.activity = 'repair'; push();
       try {
         if (issue === 'youtube' || issue === 'discord' || issue === 'voice' || issue === 'twitch') {
           snap.activity = null;
           const ok = await tune(issue === 'youtube' ? ['youtube', 'video'] : [issue === 'discord' ? 'sites' : issue]);
-          return ok ? { kind: 'success', message: `Подобрал новый способ: ${issue === 'youtube' ? 'YouTube' : issue === 'twitch' ? 'Twitch' : 'Сайты и Discord'} открывается. Обновите страницу.`, askFeedback: false } : { kind: 'error', message: 'Не удалось открыть ни одним способом. Откройте «Диагностику».', askFeedback: false };
+          return ok ? { kind: 'success', message: t(`Подобрал новый способ: ${issue === 'youtube' ? 'YouTube' : issue === 'twitch' ? 'Twitch' : 'Сайты и Discord'} открывается. Обновите страницу.`, `Found a new method: ${issue === 'youtube' ? 'YouTube opens' : issue === 'twitch' ? 'Twitch opens' : 'Sites and Discord open'} now. Refresh the page.`), askFeedback: false } : { kind: 'error', message: t('Не удалось открыть ни одним способом. Откройте «Диагностику».', 'No method worked. Open Diagnostics.'), askFeedback: false };
         }
         await sleep(1400);
         switch (issue) {
-          case 'telegram': return { kind: 'info', message: 'Серверы Telegram доступны через Rafferty. Нажмите «Подключить» у Telegram на главной.', askFeedback: false };
-          case 'game': return { kind: 'info', message: 'Включил режим для игр. Перезапустите игру и проверьте.', askFeedback: true };
-          case 'site': return { kind: 'success', message: `${value} теперь открывается.`, askFeedback: false };
-          case 'exclude': return { kind: 'success', message: `Rafferty больше не трогает ${value}. Обновите страницу.`, askFeedback: false };
-          default: return { kind: 'success', message: 'Исправлено проблем в системе: 1. YouTube и Discord открываются.', askFeedback: false };
+          case 'telegram': return { kind: 'info', message: t('Серверы Telegram доступны через Rafferty. Нажмите «Подключить» у Telegram на главной.', 'Telegram’s servers can be reached through Rafferty. Press “Connect” next to Telegram on the Home page.'), askFeedback: false };
+          case 'game': return { kind: 'info', message: t('Включил режим для игр. Перезапустите игру и проверьте.', 'Game mode is on. Restart the game and try again.'), askFeedback: true };
+          case 'site': return { kind: 'success', message: t(`${value} теперь открывается.`, `${value} opens now.`), askFeedback: false };
+          case 'exclude': return { kind: 'success', message: t(`Rafferty больше не трогает ${value}. Обновите страницу.`, `Rafferty now leaves ${value} alone. Refresh the page.`), askFeedback: false };
+          default: return { kind: 'success', message: t('Исправлено проблем в системе: 1. YouTube и Discord открываются.', 'System problems fixed: 1. YouTube and Discord open.'), askFeedback: false };
         }
       } finally {
         snap.activity = null; push();
@@ -263,14 +279,14 @@ function createMockApi(): Api {
     checkUpdate: async () => {
       snap.update = { state: 'checking', version: null, percent: 0, message: null }; push();
       await sleep(900);
-      snap.update = { state: 'idle', version: null, percent: 0, message: 'У вас последняя версия.' }; push();
+      snap.update = { state: 'idle', version: null, percent: 0, message: t('У вас последняя версия.', 'You have the latest version.') }; push();
     },
-    installUpdate: async () => { emit('notice', { kind: 'info', text: 'Здесь Rafferty перезапустится.' }); },
-    selfTest: async () => { snap.activity = 'selftest'; push(); await sleep(2500); snap.activity = null; push(); return Array.from({ length: 20 }, (_, i) => ({ label: `Набор ${i + 1}`, ok: true, error: null })); },
-    saveReport: async () => 'C:\\Users\\user\\Desktop\\Rafferty-отчёт.txt',
+    installUpdate: async () => { emit('notice', { kind: 'info', text: t('Здесь Rafferty перезапустится.', 'Rafferty would restart here.') }); },
+    selfTest: async () => { snap.activity = 'selftest'; push(); await sleep(2500); snap.activity = null; push(); return Array.from({ length: 20 }, (_, i) => ({ label: t(`Набор ${i + 1}`, `Set ${i + 1}`), ok: true, error: null })); },
+    saveReport: async () => 'C:\\Users\\user\\Desktop\\Rafferty-report.txt',
     getLog: async () => [...log],
     getCommandLine: async () => 'rafferty-engine.exe --wf-tcp-out=80,443 --wf-udp-out=443,50000-50100 --lua-init=@rafferty-blobs.lua …',
-    getAbout: async () => ({ version: '2.0.7', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 48 }),
+    getAbout: async () => ({ version: '2.0.8', dataFolder: 'C:\\ProgramData\\Rafferty2', techniques: 48 }),
     openDataFolder: async () => {},
     openLicenses: async () => {},
     getWindowState: async () => ({ maximized: false }),

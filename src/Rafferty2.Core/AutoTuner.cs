@@ -62,7 +62,7 @@ public sealed class AutoTuner(
         var confirming = new HashSet<string>();
         var rounds = new List<TuneRound>();
         var refused = 0;
-        log.Info($"Подбор ({(request.Mode == TuneMode.Quick ? "быстрый" : "полный")}): {string.Join(", ", groups.Select(g => $"{GroupName(g)} — {request.Candidates[g].Count} приёмов"))}.");
+        log.Info(L.T($"Подбор ({(request.Mode == TuneMode.Quick ? "быстрый" : "полный")}): {string.Join(", ", groups.Select(g => $"{GroupName(g)} — {request.Candidates[g].Count} приёмов"))}.", $"Tuning ({(request.Mode == TuneMode.Quick ? "quick" : "full")}): {string.Join(", ", groups.Select(g => $"{GroupName(g)} — {L.Count(request.Candidates[g].Count, "method")}"))}."));
 
         int Remaining(string g) => locked.ContainsKey(g) ? 0
             : request.Candidates[g].Count - position[g] + (request.Mode == TuneMode.Quick && !confirming.Contains(g) ? 1 : 0);
@@ -100,7 +100,7 @@ public sealed class AutoTuner(
                     results[group].Add(result);
                     var again = confirming.Contains(group);
                     log.Write(result.State == TuneStepState.Passed ? LogLevel.Success : LogLevel.Info,
-                        $"  {GroupName(group)} · {library.ForGroup(group, result.TechniqueId).Name}{(again ? " (повтор)" : "")}: {result.Passed}/{result.Checks}{(result.Mbps is { } mbps ? $", {mbps:0.0} Мбит/с" : "")}{(result.Problem is null ? "" : $" — {result.Problem}")}");
+                        $"  {GroupName(group)} · {library.ForGroup(group, result.TechniqueId).Name}{(again ? L.T(" (повтор)", " (again)") : "")}: {result.Passed}/{result.Checks}{(result.Mbps is { } mbps ? L.T($", {mbps:0.0} Мбит/с", $", {mbps:0.0} Mbps") : "")}{(result.Problem is null ? "" : $" — {result.Problem}")}");
 
                     if (request.Mode == TuneMode.Quick && result.State == TuneStepState.Passed)
                     {
@@ -113,7 +113,7 @@ public sealed class AutoTuner(
                     // Twice in a row, because right after a start the network may need a moment.
                     if (results[group].TakeLast(2).Count(r => r.Closed) == 2)
                     {
-                        log.Info($"  {GroupName(group)}: серверы закрыты по адресу, альты тут не помогают.");
+                        log.Info(L.T($"  {GroupName(group)}: серверы закрыты по адресу, альты тут не помогают.", $"  {GroupName(group)}: the servers are blocked by address, alts can’t help."));
                         position[group] = request.Candidates[group].Count;
                     }
                     if (request.Mode == TuneMode.Quick && results[group].Count(r => r.State != TuneStepState.Passed && r.Mbps > 0) >= EnoughSlow)
@@ -255,10 +255,10 @@ public sealed class AutoTuner(
     public static string GroupName(string group) => group switch
     {
         TuneGroups.Youtube => "YouTube",
-        TuneGroups.Video => "Видео YouTube",
-        TuneGroups.Voice => "Голос Discord",
+        TuneGroups.Video => L.T("Видео YouTube", "YouTube video"),
+        TuneGroups.Voice => L.T("Голос Discord", "Discord voice"),
         TuneGroups.Twitch => "Twitch",
-        _ => "Сайты и Discord"
+        _ => L.T("Сайты и Discord", "Sites and Discord")
     };
 }
 
